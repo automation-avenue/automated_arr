@@ -31,7 +31,7 @@ Interactive, TRaSH-Guides-compliant `*arr` stack installer, NAS share discoverer
 ## Quick Start (on Ubuntu Server)
 
 ```bash
-git clone git@github.com:automation-avenue/automated_arr.git
+git clone https://github.com/automation-avenue/automated_arr.git
 cd automated_arr
 sudo ./install.sh
 ```
