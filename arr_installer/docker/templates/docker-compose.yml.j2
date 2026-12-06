@@ -1,0 +1,165 @@
+# Managed by arr-installer (https://trash-guides.info/ compliant layout)
+# Re-run `sudo ./install.sh` to modify apps, storage, or NAS mounts safely.
+
+services:
+{% if "radarr" in apps %}
+  radarr:
+    image: {{ registry["radarr"].image }}
+    container_name: radarr
+    restart: unless-stopped
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+      - UMASK=002
+    volumes:
+      - ${CONFIG_DIR}/radarr:/config
+      - ${MEDIA_ROOT}:/data
+    ports:
+      - "7878:7878"
+    networks:
+      - {{ network }}
+{% endif %}
+{% if "sonarr" in apps %}
+  sonarr:
+    image: {{ registry["sonarr"].image }}
+    container_name: sonarr
+    restart: unless-stopped
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+      - UMASK=002
+    volumes:
+      - ${CONFIG_DIR}/sonarr:/config
+      - ${MEDIA_ROOT}:/data
+    ports:
+      - "8989:8989"
+    networks:
+      - {{ network }}
+{% endif %}
+{% if "lidarr" in apps %}
+  lidarr:
+    image: {{ registry["lidarr"].image }}
+    container_name: lidarr
+    restart: unless-stopped
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+      - UMASK=002
+    volumes:
+      - ${CONFIG_DIR}/lidarr:/config
+      - ${MEDIA_ROOT}:/data
+    ports:
+      - "8686:8686"
+    networks:
+      - {{ network }}
+{% endif %}
+{% if "prowlarr" in apps %}
+  prowlarr:
+    image: {{ registry["prowlarr"].image }}
+    container_name: prowlarr
+    restart: unless-stopped
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+      - UMASK=002
+    volumes:
+      - ${CONFIG_DIR}/prowlarr:/config
+    ports:
+      - "9696:9696"
+    networks:
+      - {{ network }}
+{% endif %}
+{% if "sabnzbd" in apps %}
+  sabnzbd:
+    image: {{ registry["sabnzbd"].image }}
+    container_name: sabnzbd
+    restart: unless-stopped
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+      - UMASK=002
+    volumes:
+      - ${CONFIG_DIR}/sabnzbd:/config
+      - ${MEDIA_ROOT}:/data
+{% if sabnzbd_local_incomplete %}
+      - ${SABNZBD_INCOMPLETE_DIR}:/incomplete
+{% endif %}
+    ports:
+      - "8080:8080"
+    networks:
+      - {{ network }}
+{% endif %}
+{% if "qbittorrent" in apps %}
+  qbittorrent:
+    image: {{ registry["qbittorrent"].image }}
+    container_name: qbittorrent
+    restart: unless-stopped
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+      - UMASK=002
+      - WEBUI_PORT=8081
+      - TORRENTING_PORT=6881
+    volumes:
+      - ${CONFIG_DIR}/qbittorrent:/config
+      - ${MEDIA_ROOT}:/data
+    ports:
+      - "8081:8081"
+      - "6881:6881"
+      - "6881:6881/udp"
+    networks:
+      - {{ network }}
+{% endif %}
+{% if "jellyfin" in apps %}
+  jellyfin:
+    image: {{ registry["jellyfin"].image }}
+    container_name: jellyfin
+    restart: unless-stopped
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+    volumes:
+      - ${CONFIG_DIR}/jellyfin:/config
+      - ${MEDIA_ROOT}/media:/data/media{{ ":ro" if jellyfin_media_readonly else "" }}
+    ports:
+      - "8096:8096"
+{% if jellyfin_hw_transcoding and dri_groups %}
+    devices:
+      - /dev/dri:/dev/dri
+    group_add:
+{% for gid in dri_groups %}
+      - "{{ gid }}"
+{% endfor %}
+{% elif jellyfin_hw_transcoding %}
+    devices:
+      - /dev/dri:/dev/dri
+{% endif %}
+    networks:
+      - {{ network }}
+{% endif %}
+{% if "recyclarr" in apps and ("radarr" in apps or "sonarr" in apps) %}
+  recyclarr:
+    image: {{ registry["recyclarr"].image }}
+    container_name: recyclarr
+    user: "${PUID}:${PGID}"
+    restart: unless-stopped
+    environment:
+      - TZ=${TZ}
+      - CRON_SCHEDULE=@daily
+    volumes:
+      - ${CONFIG_DIR}/recyclarr:/config
+    networks:
+      - {{ network }}
+{% endif %}
+
+networks:
+  {{ network }}:
+    name: {{ network }}
+    driver: bridge

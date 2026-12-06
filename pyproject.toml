@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "arr-installer"
+version = "1.0.0"
+description = "Interactive TRaSH-Guides-compliant *arr stack installer, NAS discoverer, and auto-configurator for Ubuntu Server"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "questionary>=2.0.1",
+    "rich>=13.7.0",
+    "httpx>=0.27.0",
+    "PyYAML>=6.0.1",
+    "Jinja2>=3.1.4",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+    "respx>=0.21.1",
+]
+
+[project.scripts]
+arr-installer = "arr_installer.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["arr_installer*"]
+
+[tool.setuptools.package-data]
+"arr_installer.docker" = ["templates/*.j2"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
