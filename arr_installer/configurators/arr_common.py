@@ -22,7 +22,7 @@ class ArrApiClient:
         self.api_version = api_version
         self._own_client = client is None
         self._client = client or httpx.Client(
-            timeout=20.0,
+            timeout=65.0,
             headers={"X-Api-Key": api_key},
         )
         self._headers = {"X-Api-Key": api_key}

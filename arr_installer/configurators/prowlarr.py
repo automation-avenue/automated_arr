@@ -25,10 +25,28 @@ _PROWLARR_APP_SPECS: dict[str, tuple[str, str, str]] = {
 }
 
 
+def _extract_prowlarr_error(resp: httpx.Response) -> str:
+    """Extract human-readable validation error(s) from a Prowlarr 400 response."""
+    try:
+        data = resp.json()
+        if isinstance(data, list):
+            msgs = [str(item.get("errorMessage", "")).strip() for item in data if isinstance(item, dict)]
+            msgs = [m for m in msgs if m]
+            if msgs:
+                return "; ".join(msgs)
+        elif isinstance(data, dict) and data.get("message"):
+            return str(data["message"])
+    except ValueError:
+        pass
+    return f"HTTP {resp.status_code}"
+
+
 def _upsert_indexers(
     api: ArrApiClient,
     indexers: list[IndexerSpec],
     console: Console,
+    *,
+    flaresolverr_tag_id: int | None = None,
 ) -> list[str]:
     """Register or update user-selected Usenet/Torrent indexers in Prowlarr."""
     if not indexers:
@@ -73,6 +91,13 @@ def _upsert_indexers(
         if not payload.get("appProfileId"):
             payload["appProfileId"] = default_profile_id
 
+        # Auto-tag Cloudflare-protected indexers with FlareSolverr if installed
+        field_names = {str(f.get("name", "")) for f in payload.get("fields", [])}
+        if flaresolverr_tag_id is not None and "info_flaresolverr" in field_names:
+            tags = set(payload.get("tags") or [])
+            tags.add(flaresolverr_tag_id)
+            payload["tags"] = sorted(tags)
+
         # Populate baseUrl (for custom Newznab/Torznab or Cardigann public sites) and apiKey
         default_urls = payload.get("indexerUrls") or []
         updated_fields = []
@@ -102,13 +127,28 @@ def _upsert_indexers(
             # Retry with forceSave=true if live indexer test failed (e.g. mirror/Cloudflare hiccup)
             if exc.response.status_code == 400:
                 force_ep = f"{endpoint}?forceSave=true"
-                if existing is not None:
-                    api.put(force_ep, payload)
-                else:
-                    api.post(force_ep, payload)
-                configured.append(f"{spec.display_name} (saved; check key/mirror)")
+                try:
+                    if existing is not None:
+                        api.put(force_ep, payload)
+                    else:
+                        api.post(force_ep, payload)
+                    configured.append(f"{spec.display_name} (saved; check key/mirror)")
+                except httpx.HTTPStatusError as exc2:
+                    if exc2.response.status_code == 400:
+                        reason = _extract_prowlarr_error(exc2.response)
+                        console.print(
+                            f"[yellow]![/yellow] Could not auto-add indexer [bold]{spec.display_name}[/bold]: "
+                            f"{reason} (you can add/select another mirror manually in Prowlarr)."
+                        )
+                    else:
+                        raise
             else:
                 raise
+        except httpx.TimeoutException:
+            console.print(
+                f"[yellow]![/yellow] Timed out testing indexer [bold]{spec.display_name}[/bold] "
+                "(mirror or Cloudflare challenge slow; you can add it manually in Prowlarr)."
+            )
 
     return configured
 
@@ -255,14 +295,18 @@ def configure_prowlarr(
                 api.post("applications", payload)
             synced.append(display_name)
 
-        flaresolverr_configured = False
+        flaresolverr_tag_id: int | None = None
         if flaresolverr_url:
-            if _ensure_flaresolverr_proxy(
+            flaresolverr_tag_id = _ensure_flaresolverr_proxy(
                 api, flaresolverr_url=flaresolverr_url, console=console
-            ) is not None:
-                flaresolverr_configured = True
+            )
 
-        added_indexers = _upsert_indexers(api, indexers or [], console)
+        added_indexers = _upsert_indexers(
+            api,
+            indexers or [],
+            console,
+            flaresolverr_tag_id=flaresolverr_tag_id,
+        )
         if added_indexers and synced:
             try:
                 api.post("command", {"name": "ApplicationIndexerSync"})
@@ -272,7 +316,7 @@ def configure_prowlarr(
     details: list[str] = []
     if synced:
         details.append(f"synced: {', '.join(synced)}")
-    if flaresolverr_configured:
+    if flaresolverr_tag_id is not None:
         details.append("FlareSolverr proxy linked (tag: flaresolverr)")
     if added_indexers:
         details.append(f"indexers: {', '.join(added_indexers)}")

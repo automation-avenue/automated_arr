@@ -16,7 +16,7 @@ from arr_installer.configurators.bazarr import configure_bazarr
 from arr_installer.configurators.homepage import configure_homepage
 from arr_installer.configurators.prowlarr import configure_prowlarr
 from arr_installer.docker.compose import render_compose_yaml
-from arr_installer.models import StackState, VpnConfig
+from arr_installer.models import IndexerSpec, StackState, VpnConfig
 
 
 def test_compose_includes_extra_services() -> None:
@@ -199,3 +199,85 @@ def test_homepage_configurator_generates_wired_dashboard(tmp_path: Path) -> None
     assert flat["qBittorrent"]["widget"]["url"] == "http://gluetun:8081"
     assert "Gluetun VPN" in flat
     assert "FlareSolverr" in flat
+
+
+def test_prowlarr_auto_tags_cloudflare_indexers_and_handles_400(tmp_path: Path) -> None:
+    p_dir = tmp_path / "prowlarr"
+    p_dir.mkdir(parents=True)
+    (p_dir / "config.xml").write_text("<Config><ApiKey>p_key</ApiKey></Config>", encoding="utf-8")
+
+    indexer_posts: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        body = json.loads(request.content.decode()) if request.content else None
+        if path.endswith("/applications") or path.endswith("/indexerproxy") or path.endswith("/indexer"):
+            if request.method == "GET":
+                return httpx.Response(200, json=[])
+        if path.endswith("/tag"):
+            if request.method == "GET":
+                return httpx.Response(200, json=[])
+            return httpx.Response(201, json={"id": 9, "label": "flaresolverr"})
+        if path.endswith("/appprofile"):
+            return httpx.Response(200, json=[{"id": 1, "name": "Standard"}])
+        if path.endswith("/indexerproxy/schema"):
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "implementation": "FlareSolverr",
+                        "name": "",
+                        "tags": [],
+                        "fields": [{"name": "host", "value": ""}],
+                    }
+                ],
+            )
+        if path.endswith("/indexer/schema"):
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "name": "EZTV",
+                        "implementation": "Cardigann",
+                        "indexerUrls": ["https://eztvx.to/"],
+                        "tags": [],
+                        "fields": [
+                            {"name": "baseUrl", "value": None},
+                            {"name": "info_flaresolverr", "value": "Uses Cloudflare"},
+                        ],
+                    },
+                    {
+                        "name": "BlockedSite",
+                        "implementation": "Cardigann",
+                        "indexerUrls": ["https://blocked.example/"],
+                        "tags": [],
+                        "fields": [{"name": "baseUrl", "value": None}],
+                    },
+                ],
+            )
+        if path.endswith("/indexer") and request.method == "POST":
+            indexer_posts.append(body)
+            if body["name"] == "BlockedSite":
+                return httpx.Response(
+                    400,
+                    json=[{"errorMessage": "Unable to access site, blocked by CloudFlare Protection."}],
+                )
+            return httpx.Response(201, json=body)
+        return httpx.Response(200, json=body or {"id": 1})
+
+    configure_prowlarr(
+        arr_api_keys={},
+        flaresolverr_url="http://flaresolverr:8191",
+        indexers=[
+            IndexerSpec(schema_name="EZTV", display_name="EZTV", protocol="torrent"),
+            IndexerSpec(schema_name="BlockedSite", display_name="BlockedSite", protocol="torrent"),
+        ],
+        console=Console(quiet=True),
+        config_dir=tmp_path,
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+        skip_wait=True,
+    )
+
+    eztv = next(b for b in indexer_posts if b["name"] == "EZTV")
+    assert eztv["tags"] == [9]
+
