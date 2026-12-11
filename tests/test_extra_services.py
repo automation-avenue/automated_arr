@@ -147,7 +147,7 @@ def test_homepage_configurator_generates_wired_dashboard(tmp_path: Path) -> None
     js_dir = tmp_path / "jellyseerr"
     js_dir.mkdir(parents=True)
     (js_dir / "settings.json").write_text(
-        json.dumps({"main": {"apiKey": "js_live_key"}}),
+        json.dumps({"public": {"initialized": True}, "main": {"apiKey": "js_live_key"}}),
         encoding="utf-8",
     )
 
@@ -191,6 +191,7 @@ def test_homepage_configurator_generates_wired_dashboard(tmp_path: Path) -> None
     assert flat["Radarr"]["widget"]["key"] == "rk"
     assert flat["Bazarr"]["widget"]["key"] == "bk"
     assert flat["Jellyfin"]["widget"]["key"] == "jf_live_key"
+    assert flat["Jellyfin"]["widget"]["version"] == 2
     assert flat["Jellyseerr"]["widget"]["key"] == "js_live_key"
     # qBittorrent routed through Gluetun uses gluetun:8081 internally
     assert flat["qBittorrent"]["widget"]["url"] == "http://gluetun:8081"

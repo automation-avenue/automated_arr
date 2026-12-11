@@ -21,11 +21,14 @@ def _read_optional_text(path: Path) -> str:
 
 
 def _read_jellyseerr_api_key(config_dir: Path) -> str:
+    """Return Jellyseerr API key only after its initial Jellyfin setup is completed."""
     settings_file = config_dir / "jellyseerr" / "settings.json"
     if not settings_file.exists():
         return ""
     try:
         raw = json.loads(settings_file.read_text(encoding="utf-8"))
+        if not raw.get("public", {}).get("initialized", False):
+            return ""
         return str(raw.get("main", {}).get("apiKey", "")).strip()
     except (ValueError, OSError):
         return ""
@@ -55,12 +58,13 @@ def build_homepage_configs(
         },
     }
 
+    disk_targets: str | list[str] = ["/", "/data"] if state.storage.mode == "nas" else "/"
     widgets = [
         {
             "resources": {
                 "cpu": True,
                 "memory": True,
-                "disk": ["/", "/data"],
+                "disk": disk_targets,
                 "cputemp": True,
                 "uptime": True,
             }
@@ -100,6 +104,7 @@ def build_homepage_configs(
                 "type": "jellyfin",
                 "url": "http://jellyfin:8096",
                 "key": jellyfin_api_key,
+                "version": 2,
                 "enableBlocks": True,
                 "enableNowPlaying": True,
             }
