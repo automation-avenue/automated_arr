@@ -45,7 +45,7 @@ from arr_installer.system.nas import (
     discover_smb_shares,
 )
 from arr_installer.system.storage import directory_has_files
-from arr_installer.system.ubuntu import SystemInfo
+from arr_installer.system.ubuntu import SystemInfo, lan_subnet_for_ip
 
 # Render unmistakable [✓] / [ ] ticks instead of ● / ○ dots
 _q_common.INDICATOR_SELECTED = "[✓]"
@@ -161,6 +161,7 @@ def _prompt_vpn_config(
     existing: StackState | None,
     apps: list[str],
     secrets: RuntimeSecrets,
+    sys_info: SystemInfo,
     console: Console,
 ) -> VpnConfig:
     """Collect Gluetun VPN provider, protocol, routing, and credentials."""
@@ -374,6 +375,11 @@ def _prompt_vpn_config(
                 )
             ).strip()
 
+    default_subnet = lan_subnet_for_ip(sys_info.primary_ip)
+    prev_subnet = prev.outbound_subnets
+    if not prev_subnet or prev_subnet == "192.168.0.0/16,10.0.0.0/8,172.16.0.0/12":
+        prev_subnet = default_subnet
+
     return VpnConfig(
         enabled=True,
         provider=spec.gluetun_provider,
@@ -384,7 +390,7 @@ def _prompt_vpn_config(
         free_only=free_only,
         firewall_vpn_input_ports=firewall_vpn_input_ports,
         routed_apps=routed_apps,
-        outbound_subnets=prev.outbound_subnets or "192.168.0.0/16,10.0.0.0/8,172.16.0.0/12",
+        outbound_subnets=prev_subnet,
         custom_openvpn_config_path=custom_ovpn_path,
     )
 
@@ -1088,7 +1094,7 @@ def run_wizard(
 
     # 3. Gluetun VPN setup (if VPN mode selected)
     vpn_cfg = (
-        _prompt_vpn_config(existing, apps, secrets, console)
+        _prompt_vpn_config(existing, apps, secrets, sys_info, console)
         if vpn_enabled
         else VpnConfig(enabled=False)
     )

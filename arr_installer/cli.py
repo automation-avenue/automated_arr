@@ -37,6 +37,7 @@ from arr_installer.system.ubuntu import (
     ensure_docker_installed,
     ensure_system_packages,
     get_docker_gid,
+    lan_subnet_for_ip,
 )
 from arr_installer.ui.wizard import WizardResult, run_wizard
 from arr_installer.verify import run_verification
@@ -61,6 +62,12 @@ def _load_non_interactive(
         state.render_gid = sys_info.render_gid
     if "video_gid" not in raw:
         state.video_gid = sys_info.video_gid
+    if state.vpn.enabled and (
+        "vpn" not in raw
+        or "outbound_subnets" not in raw.get("vpn", {})
+        or state.vpn.outbound_subnets == "192.168.0.0/16,10.0.0.0/8,172.16.0.0/12"
+    ):
+        state.vpn.outbound_subnets = lan_subnet_for_ip(sys_info.primary_ip)
 
     secrets_raw = raw.get("secrets", {})
     admin_user = secrets_raw.get("admin_username") or state.admin_username or "admin"

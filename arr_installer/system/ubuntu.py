@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import grp
+import ipaddress
 import os
 import pwd
 import shutil
@@ -64,6 +65,17 @@ def _read_os_release() -> dict[str, str]:
             k, v = line.split("=", 1)
             info[k.strip()] = v.strip().strip('"')
     return info
+
+
+def lan_subnet_for_ip(ip: str) -> str:
+    """Return a /24 CIDR for a private IPv4 LAN address without conflicting with 10.2.0.1 VPN gateways."""
+    try:
+        addr = ipaddress.IPv4Address(ip)
+        if not addr.is_loopback:
+            return str(ipaddress.ip_network(f"{ip}/24", strict=False))
+    except ValueError:
+        pass
+    return "192.168.0.0/16"
 
 
 def _detect_primary_ip() -> str:

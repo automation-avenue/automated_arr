@@ -90,7 +90,7 @@ class VpnConfig:
     free_only: bool = False
     firewall_vpn_input_ports: str = ""
     routed_apps: list[str] = field(default_factory=lambda: ["qbittorrent"])
-    outbound_subnets: str = "192.168.0.0/16,10.0.0.0/8,172.16.0.0/12"
+    outbound_subnets: str = "192.168.0.0/16"
     custom_openvpn_config_path: str = ""
 
     def routes_app(self, app_id: str) -> bool:
@@ -217,9 +217,7 @@ class StackState:
                 ),
                 routed_apps=list(vpn_raw.get("routed_apps", ["qbittorrent"])),
                 outbound_subnets=str(
-                    vpn_raw.get(
-                        "outbound_subnets", "192.168.0.0/16,10.0.0.0/8,172.16.0.0/12"
-                    )
+                    vpn_raw.get("outbound_subnets", "192.168.0.0/16")
                 ),
                 custom_openvpn_config_path=str(
                     vpn_raw.get("custom_openvpn_config_path", "")
