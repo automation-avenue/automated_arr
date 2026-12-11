@@ -15,7 +15,7 @@ Interactive, TRaSH-Guides-compliant `*arr` stack installer, NAS share discoverer
   - **Jellyfin** (`:8096`) — Media Server with automatic `/dev/dri` hardware transcoding passthrough
   - **Recyclarr** (daily cron) — Official TRaSH Guides Quality Profiles & Custom Formats sync for Radarr & Sonarr
   - **Bazarr** (`:6767`) — Automatic subtitle downloader (auto-linked to Radarr, Sonarr & unified login)
-  - **Jellyseerr** (`:5055`) — Netflix-style media request portal for Jellyfin, Radarr & Sonarr
+  - **Seerr** (`:5055`) — Netflix-style media request portal (official Jellyseerr successor) for Jellyfin, Radarr & Sonarr
   - **FlareSolverr** (`:8191`) — Cloudflare challenge proxy (auto-linked as a Prowlarr indexer proxy with tag `flaresolverr`)
   - **Homepage** (`:3000`) — Auto-wired dashboard with live `*arr`/downloader/Jellyfin widgets, Docker container status, and host/storage stats
 - **Single Unified Login Chosen Upfront**:

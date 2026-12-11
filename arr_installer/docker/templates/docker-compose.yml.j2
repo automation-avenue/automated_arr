@@ -247,17 +247,19 @@ services:
     networks:
       - {{ network }}
 {% endif %}
-{% if "jellyseerr" in apps %}
-  jellyseerr:
-    image: {{ registry["jellyseerr"].image }}
-    container_name: jellyseerr
+{% if "seerr" in apps %}
+  seerr:
+    image: {{ registry["seerr"].image }}
+    container_name: seerr
+    init: true
+    user: "${PUID}:${PGID}"
     restart: unless-stopped
     environment:
       - TZ=${TZ}
       - LOG_LEVEL=info
       - PORT=5055
     volumes:
-      - ${CONFIG_DIR}/jellyseerr:/app/config
+      - ${CONFIG_DIR}/seerr:/app/config
     ports:
       - "5055:5055"
     networks:

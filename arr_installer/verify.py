@@ -302,9 +302,9 @@ def run_verification(
             f"  • Open your [bold]Homepage[/bold] dashboard at [cyan]http://{primary_ip}:3000[/cyan] "
             "for live *arr queues, library counts, VPN & system stats!"
         )
-    if "jellyseerr" in state.apps:
+    if "seerr" in state.apps:
         console.print(
-            f"  • Open [bold]Jellyseerr[/bold] ([cyan]http://{primary_ip}:5055[/cyan]) and sign in with Jellyfin "
+            f"  • Open [bold]Seerr[/bold] ([cyan]http://{primary_ip}:5055[/cyan]) and sign in with Jellyfin "
             "(server URL: [bold]http://jellyfin:8096[/bold]) to enable movie/TV requests."
         )
     if "prowlarr" in state.apps:

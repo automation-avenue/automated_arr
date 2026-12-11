@@ -27,7 +27,7 @@ def test_compose_includes_extra_services() -> None:
             "prowlarr",
             "jellyfin",
             "bazarr",
-            "jellyseerr",
+            "seerr",
             "flaresolverr",
             "homepage",
         ],
@@ -39,8 +39,9 @@ def test_compose_includes_extra_services() -> None:
     assert "6767:6767" in services["bazarr"]["ports"]
     assert "${MEDIA_ROOT}/media:/data/media" in services["bazarr"]["volumes"]
 
-    assert "5055:5055" in services["jellyseerr"]["ports"]
-    assert "${CONFIG_DIR}/jellyseerr:/app/config" in services["jellyseerr"]["volumes"]
+    assert "5055:5055" in services["seerr"]["ports"]
+    assert services["seerr"]["init"] is True
+    assert "${CONFIG_DIR}/seerr:/app/config" in services["seerr"]["volumes"]
 
     assert "8191:8191" in services["flaresolverr"]["ports"]
 
@@ -144,10 +145,10 @@ def test_prowlarr_links_flaresolverr_proxy(tmp_path: Path) -> None:
 def test_homepage_configurator_generates_wired_dashboard(tmp_path: Path) -> None:
     jf_key_file = tmp_path / ".jellyfin_apikey"
     jf_key_file.write_text("jf_live_key\n", encoding="utf-8")
-    js_dir = tmp_path / "jellyseerr"
-    js_dir.mkdir(parents=True)
-    (js_dir / "settings.json").write_text(
-        json.dumps({"public": {"initialized": True}, "main": {"apiKey": "js_live_key"}}),
+    seerr_dir = tmp_path / "seerr"
+    seerr_dir.mkdir(parents=True)
+    (seerr_dir / "settings.json").write_text(
+        json.dumps({"public": {"initialized": True}, "main": {"apiKey": "seerr_live_key"}}),
         encoding="utf-8",
     )
 
@@ -159,7 +160,7 @@ def test_homepage_configurator_generates_wired_dashboard(tmp_path: Path) -> None
             "qbittorrent",
             "jellyfin",
             "bazarr",
-            "jellyseerr",
+            "seerr",
             "flaresolverr",
             "homepage",
         ],
@@ -192,7 +193,8 @@ def test_homepage_configurator_generates_wired_dashboard(tmp_path: Path) -> None
     assert flat["Bazarr"]["widget"]["key"] == "bk"
     assert flat["Jellyfin"]["widget"]["key"] == "jf_live_key"
     assert flat["Jellyfin"]["widget"]["version"] == 2
-    assert flat["Jellyseerr"]["widget"]["key"] == "js_live_key"
+    assert flat["Seerr"]["widget"]["key"] == "seerr_live_key"
+    assert flat["Seerr"]["widget"]["type"] == "seerr"
     # qBittorrent routed through Gluetun uses gluetun:8081 internally
     assert flat["qBittorrent"]["widget"]["url"] == "http://gluetun:8081"
     assert "Gluetun VPN" in flat

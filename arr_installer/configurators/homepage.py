@@ -20,9 +20,9 @@ def _read_optional_text(path: Path) -> str:
     return path.read_text(encoding="utf-8", errors="ignore").strip()
 
 
-def _read_jellyseerr_api_key(config_dir: Path) -> str:
-    """Return Jellyseerr API key only after its initial Jellyfin setup is completed."""
-    settings_file = config_dir / "jellyseerr" / "settings.json"
+def _read_seerr_api_key(config_dir: Path) -> str:
+    """Return Seerr API key only after its initial Jellyfin setup is completed."""
+    settings_file = config_dir / "seerr" / "settings.json"
     if not settings_file.exists():
         return ""
     try:
@@ -43,7 +43,7 @@ def build_homepage_configs(
     qbittorrent_creds: tuple[str, str] | None = None,
     bazarr_api_key: str | None = None,
     jellyfin_api_key: str | None = None,
-    jellyseerr_api_key: str | None = None,
+    seerr_api_key: str | None = None,
 ) -> dict[str, Any]:
     """Build Homepage YAML structures (`settings`, `widgets`, `docker`, `services`, `bookmarks`)."""
     settings = {
@@ -110,21 +110,21 @@ def build_homepage_configs(
             }
         media_group.append({"Jellyfin": entry})
 
-    if "jellyseerr" in state.apps:
+    if "seerr" in state.apps:
         entry = {
-            "icon": "jellyseerr.png",
+            "icon": "seerr.png",
             "href": f"http://{primary_ip}:5055",
             "description": "Media Requests",
             "server": "my-docker",
-            "container": "jellyseerr",
+            "container": "seerr",
         }
-        if jellyseerr_api_key:
+        if seerr_api_key:
             entry["widget"] = {
-                "type": "jellyseerr",
-                "url": "http://jellyseerr:5055",
-                "key": jellyseerr_api_key,
+                "type": "seerr",
+                "url": "http://seerr:5055",
+                "key": seerr_api_key,
             }
-        media_group.append({"Jellyseerr": entry})
+        media_group.append({"Seerr": entry})
 
     if "bazarr" in state.apps:
         entry = {
@@ -302,7 +302,7 @@ def configure_homepage(
     hp_dir.mkdir(parents=True, exist_ok=True)
 
     jf_key = _read_optional_text(jellyfin_api_key_file)
-    js_key = _read_jellyseerr_api_key(config_dir)
+    seerr_key = _read_seerr_api_key(config_dir)
 
     configs = build_homepage_configs(
         state,
@@ -312,7 +312,7 @@ def configure_homepage(
         qbittorrent_creds=qbittorrent_creds,
         bazarr_api_key=bazarr_api_key,
         jellyfin_api_key=jf_key or None,
-        jellyseerr_api_key=js_key or None,
+        seerr_api_key=seerr_key or None,
     )
 
     for filename, payload in configs.items():

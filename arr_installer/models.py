@@ -227,8 +227,10 @@ class StackState:
             )
         else:
             vpn_cfg = VpnConfig()
+        raw_apps = ["seerr" if a == "jellyseerr" else a for a in data.get("apps", [])]
+        apps = list(dict.fromkeys(raw_apps))
         return cls(
-            apps=list(data.get("apps", [])),
+            apps=apps,
             storage=storage_cfg,
             vpn=vpn_cfg,
             puid=int(data.get("puid", 1000)),

@@ -316,10 +316,10 @@ def execute_deployment(
             console=console,
         )
 
-    if "jellyseerr" in state.apps:
+    if "seerr" in state.apps:
         wait_for_http("http://127.0.0.1:5055/api/v1/status", timeout=90.0)
         console.print(
-            "[green]✓[/green] Jellyseerr ready (sign in with Jellyfin at "
+            "[green]✓[/green] Seerr ready (sign in with Jellyfin at "
             f"[cyan]http://{sys_info.primary_ip}:5055[/cyan] using [bold]http://jellyfin:8096[/bold])."
         )
 

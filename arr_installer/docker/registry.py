@@ -120,16 +120,16 @@ APP_REGISTRY: dict[str, AppDefinition] = {
         health_path="/",
         internal_url="http://bazarr:6767",
     ),
-    "jellyseerr": AppDefinition(
-        id="jellyseerr",
-        name="Jellyseerr",
-        description="Netflix-style media request portal for Jellyfin, Radarr & Sonarr",
-        image="fallenbagel/jellyseerr:latest",
+    "seerr": AppDefinition(
+        id="seerr",
+        name="Seerr",
+        description="Netflix-style media request portal (Jellyseerr successor) for Jellyfin & *arr",
+        image="ghcr.io/seerr-team/seerr:latest",
         port=5055,
         default_selected=False,
         category="player",
         health_path="/api/v1/status",
-        internal_url="http://jellyseerr:5055",
+        internal_url="http://seerr:5055",
     ),
     "flaresolverr": AppDefinition(
         id="flaresolverr",
