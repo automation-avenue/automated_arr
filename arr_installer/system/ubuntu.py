@@ -29,6 +29,7 @@ class SystemInfo:
     video_gid: int | None
     primary_ip: str
     hostname: str
+    docker_gid: int | None = None
 
 
 def run_cmd(
@@ -101,6 +102,11 @@ def _get_group_gid(name: str) -> int | None:
         return None
 
 
+def get_docker_gid() -> int | None:
+    """Return the host `docker` group GID if present."""
+    return _get_group_gid("docker")
+
+
 def detect_system_info() -> SystemInfo:
     """Inspect host OS, invoking user, timezone, GPU devices, and IP address."""
     os_rel = _read_os_release()
@@ -135,6 +141,7 @@ def detect_system_info() -> SystemInfo:
         video_gid=video_gid,
         primary_ip=_detect_primary_ip(),
         hostname=socket.gethostname(),
+        docker_gid=get_docker_gid(),
     )
 
 

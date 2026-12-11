@@ -14,6 +14,10 @@ Interactive, TRaSH-Guides-compliant `*arr` stack installer, NAS share discoverer
   - **qBittorrent** (`:8081`) — Torrent Downloader (runs cleanly alongside SABnzbd with Auto TMM & TRaSH categories)
   - **Jellyfin** (`:8096`) — Media Server with automatic `/dev/dri` hardware transcoding passthrough
   - **Recyclarr** (daily cron) — Official TRaSH Guides Quality Profiles & Custom Formats sync for Radarr & Sonarr
+  - **Bazarr** (`:6767`) — Automatic subtitle downloader (auto-linked to Radarr, Sonarr & unified login)
+  - **Jellyseerr** (`:5055`) — Netflix-style media request portal for Jellyfin, Radarr & Sonarr
+  - **FlareSolverr** (`:8191`) — Cloudflare challenge proxy (auto-linked as a Prowlarr indexer proxy with tag `flaresolverr`)
+  - **Homepage** (`:3000`) — Auto-wired dashboard with live `*arr`/downloader/Jellyfin widgets, Docker container status, and host/storage stats
 - **Single Unified Login Chosen Upfront**:
   - Choose one admin username and password at the very start of the wizard — automatically applied across Radarr, Sonarr, Lidarr, Prowlarr, SABnzbd, qBittorrent, and Jellyfin so there's no per-app password setup needed later.
 - **Optional Guided Indexer Setup (Prowlarr)**:

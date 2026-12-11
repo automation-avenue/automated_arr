@@ -1,0 +1,102 @@
+"""Bazarr subtitle manager auto-configurator (links Radarr, Sonarr & unified auth)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import httpx
+import yaml
+from rich.console import Console
+
+from arr_installer.configurators.base import wait_for_file, wait_for_http
+from arr_installer.constants import CONFIG_DIR
+
+
+def read_bazarr_api_key(config_yaml: Path) -> str:
+    """Extract `auth.apikey` from Bazarr's `config/config.yaml`."""
+    raw = yaml.safe_load(config_yaml.read_text(encoding="utf-8")) or {}
+    auth = raw.get("auth") or {}
+    key = str(auth.get("apikey", "")).strip()
+    if not key:
+        raise ValueError(f"Could not find auth.apikey in {config_yaml}")
+    return key
+
+
+def configure_bazarr(
+    *,
+    radarr_api_key: str | None = None,
+    sonarr_api_key: str | None = None,
+    admin_creds: tuple[str, str] | None = None,
+    console: Console,
+    config_dir: Path = CONFIG_DIR,
+    base_url: str = "http://127.0.0.1:6767",
+    client: httpx.Client | None = None,
+    skip_wait: bool = False,
+) -> str:
+    """Configure Bazarr to connect to Radarr/Sonarr and apply unified Web UI auth."""
+    cfg_path = config_dir / "bazarr" / "config" / "config.yaml"
+    if not skip_wait:
+        wait_for_file(cfg_path, timeout=90.0)
+        wait_for_http(f"{base_url}/", timeout=120.0)
+
+    api_key = read_bazarr_api_key(cfg_path)
+    headers = {"X-API-KEY": api_key}
+
+    form: dict[str, Any] = {}
+    linked: list[str] = []
+
+    if radarr_api_key:
+        form.update(
+            {
+                "settings-general-use_radarr": "true",
+                "settings-radarr-ip": "radarr",
+                "settings-radarr-port": "7878",
+                "settings-radarr-base_url": "",
+                "settings-radarr-ssl": "false",
+                "settings-radarr-apikey": radarr_api_key,
+            }
+        )
+        linked.append("Radarr")
+
+    if sonarr_api_key:
+        form.update(
+            {
+                "settings-general-use_sonarr": "true",
+                "settings-sonarr-ip": "sonarr",
+                "settings-sonarr-port": "8989",
+                "settings-sonarr-base_url": "",
+                "settings-sonarr-ssl": "false",
+                "settings-sonarr-apikey": sonarr_api_key,
+            }
+        )
+        linked.append("Sonarr")
+
+    if admin_creds and admin_creds[1]:
+        form.update(
+            {
+                "settings-auth-type": "form",
+                "settings-auth-username": admin_creds[0],
+                "settings-auth-password": admin_creds[1],
+            }
+        )
+
+    own_client = client is None
+    http = client or httpx.Client(timeout=20.0)
+    try:
+        if form:
+            resp = http.post(
+                f"{base_url}/api/system/settings",
+                headers=headers,
+                data=form,
+            )
+            resp.raise_for_status()
+    finally:
+        if own_client:
+            http.close()
+
+    console.print(
+        "[green]✓[/green] Bazarr configured"
+        + (f" (linked: {', '.join(linked)})." if linked else ".")
+    )
+    return api_key

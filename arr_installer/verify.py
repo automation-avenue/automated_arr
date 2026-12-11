@@ -297,6 +297,16 @@ def run_verification(
                 f"  • qBittorrent is running on [cyan]http://{primary_ip}:8081[/cyan] "
                 "(separate from SABnzbd :8080; Auto TMM & hardlinks ready)."
             )
+    if "homepage" in state.apps:
+        console.print(
+            f"  • Open your [bold]Homepage[/bold] dashboard at [cyan]http://{primary_ip}:3000[/cyan] "
+            "for live *arr queues, library counts, VPN & system stats!"
+        )
+    if "jellyseerr" in state.apps:
+        console.print(
+            f"  • Open [bold]Jellyseerr[/bold] ([cyan]http://{primary_ip}:5055[/cyan]) and sign in with Jellyfin "
+            "(server URL: [bold]http://jellyfin:8096[/bold]) to enable movie/TV requests."
+        )
     if "prowlarr" in state.apps:
         console.print(
             f"  • Open Prowlarr ([cyan]http://{primary_ip}:9696[/cyan]) and add your indexers — "

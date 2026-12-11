@@ -230,6 +230,80 @@ services:
     networks:
       - {{ network }}
 {% endif %}
+{% if "bazarr" in apps %}
+  bazarr:
+    image: {{ registry["bazarr"].image }}
+    container_name: bazarr
+    restart: unless-stopped
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+    volumes:
+      - ${CONFIG_DIR}/bazarr:/config
+      - ${MEDIA_ROOT}/media:/data/media
+    ports:
+      - "6767:6767"
+    networks:
+      - {{ network }}
+{% endif %}
+{% if "jellyseerr" in apps %}
+  jellyseerr:
+    image: {{ registry["jellyseerr"].image }}
+    container_name: jellyseerr
+    restart: unless-stopped
+    environment:
+      - TZ=${TZ}
+      - LOG_LEVEL=info
+      - PORT=5055
+    volumes:
+      - ${CONFIG_DIR}/jellyseerr:/app/config
+    ports:
+      - "5055:5055"
+    networks:
+      - {{ network }}
+{% endif %}
+{% if "flaresolverr" in apps %}
+  flaresolverr:
+    image: {{ registry["flaresolverr"].image }}
+    container_name: flaresolverr
+    restart: unless-stopped
+    environment:
+      - TZ=${TZ}
+      - LOG_LEVEL=info
+    ports:
+      - "8191:8191"
+    networks:
+      - {{ network }}
+{% endif %}
+{% if "homepage" in apps %}
+  homepage:
+    image: {{ registry["homepage"].image }}
+    container_name: homepage
+    restart: unless-stopped
+{% if docker_gid %}
+    user: "${PUID}:${PGID}"
+    group_add:
+      - "{{ docker_gid }}"
+    environment:
+      - TZ=${TZ}
+      - HOMEPAGE_ALLOWED_HOSTS=*
+{% else %}
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+      - HOMEPAGE_ALLOWED_HOSTS=*
+{% endif %}
+    volumes:
+      - ${CONFIG_DIR}/homepage:/app/config
+      - ${MEDIA_ROOT}:/data:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    ports:
+      - "3000:3000"
+    networks:
+      - {{ network }}
+{% endif %}
 
 networks:
   {{ network }}:

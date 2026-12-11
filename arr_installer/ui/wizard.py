@@ -992,7 +992,16 @@ def _prompt_unified_credentials(
     default_user = existing.admin_username if existing else "admin"
     secrets.admin_username = default_user
 
-    auth_apps = {"radarr", "sonarr", "lidarr", "prowlarr", "sabnzbd", "qbittorrent", "jellyfin"}
+    auth_apps = {
+        "radarr",
+        "sonarr",
+        "lidarr",
+        "prowlarr",
+        "bazarr",
+        "sabnzbd",
+        "qbittorrent",
+        "jellyfin",
+    }
     selected_auth_apps = [a for a in apps if a in auth_apps]
     if not selected_auth_apps:
         return default_user
@@ -1177,6 +1186,7 @@ def run_wizard(
         jellyfin_hw_transcoding=hw_transcoding and sys_info.has_dri,
         render_gid=sys_info.render_gid,
         video_gid=sys_info.video_gid,
+        docker_gid=sys_info.docker_gid,
     )
 
     diff = diff_states(existing, new_state)

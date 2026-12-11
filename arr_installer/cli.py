@@ -10,6 +10,9 @@ from pathlib import Path
 
 from rich.console import Console
 
+from arr_installer.configurators.base import wait_for_http
+from arr_installer.configurators.bazarr import configure_bazarr
+from arr_installer.configurators.homepage import configure_homepage
 from arr_installer.configurators.jellyfin import configure_jellyfin
 from arr_installer.configurators.lidarr import configure_lidarr
 from arr_installer.configurators.prowlarr import configure_prowlarr
@@ -33,6 +36,7 @@ from arr_installer.system.ubuntu import (
     detect_system_info,
     ensure_docker_installed,
     ensure_system_packages,
+    get_docker_gid,
 )
 from arr_installer.ui.wizard import WizardResult, run_wizard
 from arr_installer.verify import run_verification
@@ -126,6 +130,8 @@ def execute_deployment(
         username=state.username,
         dry_run=dry_run,
     )
+    if state.docker_gid is None:
+        state.docker_gid = get_docker_gid()
 
     console.rule("[bold cyan]Phase 2: Storage, NAS Mounts & TRaSH Directories[/bold cyan]")
     if diff.needs_stack_stop_before_storage or (not diff.is_first_install and diff.vpn_changed):
@@ -271,13 +277,27 @@ def execute_deployment(
             console=console,
         )
 
+    if "flaresolverr" in state.apps:
+        wait_for_http("http://127.0.0.1:8191/health", timeout=60.0)
+        console.print("[green]✓[/green] FlareSolverr ready on [cyan]http://flaresolverr:8191[/cyan].")
+
     if "prowlarr" in state.apps:
-        configure_prowlarr(
+        arr_keys["prowlarr"] = configure_prowlarr(
             arr_api_keys=arr_keys,
             removed_apps=diff.removed_apps,
             admin_creds=admin_creds,
             indexers=result.secrets.indexers,
             prowlarr_internal_url=prowlarr_internal_url,
+            flaresolverr_url="http://flaresolverr:8191" if "flaresolverr" in state.apps else None,
+            console=console,
+        )
+
+    bazarr_key: str | None = None
+    if "bazarr" in state.apps:
+        bazarr_key = configure_bazarr(
+            radarr_api_key=arr_keys.get("radarr"),
+            sonarr_api_key=arr_keys.get("sonarr"),
+            admin_creds=admin_creds,
             console=console,
         )
 
@@ -293,6 +313,24 @@ def execute_deployment(
         configure_jellyfin(
             state,
             result.secrets,
+            console=console,
+        )
+
+    if "jellyseerr" in state.apps:
+        wait_for_http("http://127.0.0.1:5055/api/v1/status", timeout=90.0)
+        console.print(
+            "[green]✓[/green] Jellyseerr ready (sign in with Jellyfin at "
+            f"[cyan]http://{sys_info.primary_ip}:5055[/cyan] using [bold]http://jellyfin:8096[/bold])."
+        )
+
+    if "homepage" in state.apps:
+        configure_homepage(
+            state,
+            primary_ip=sys_info.primary_ip,
+            arr_api_keys=arr_keys,
+            sabnzbd_api_key=sab_key,
+            qbittorrent_creds=qbit_creds,
+            bazarr_api_key=bazarr_key,
             console=console,
         )
 

@@ -53,6 +53,7 @@ def render_compose_yaml(
         jellyfin_hw_transcoding=state.jellyfin_hw_transcoding,
         jellyfin_media_readonly=state.jellyfin_media_readonly,
         dri_groups=dri_groups,
+        docker_gid=state.docker_gid,
         vpn=vpn,
         gluetun_env_file=str(gluetun_env_file),
         qbit_via_vpn=vpn.routes_app("qbittorrent") and "qbittorrent" in state.apps,

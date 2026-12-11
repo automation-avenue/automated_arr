@@ -180,6 +180,7 @@ class StackState:
     jellyfin_media_readonly: bool = False
     render_gid: int | None = None
     video_gid: int | None = None
+    docker_gid: int | None = None
     schema_version: int = 1
 
     def to_dict(self) -> dict[str, Any]:
@@ -240,6 +241,7 @@ class StackState:
             jellyfin_media_readonly=bool(data.get("jellyfin_media_readonly", False)),
             render_gid=data.get("render_gid"),
             video_gid=data.get("video_gid"),
+            docker_gid=data.get("docker_gid"),
             schema_version=int(data.get("schema_version", 1)),
         )
 

@@ -113,6 +113,63 @@ def _upsert_indexers(
     return configured
 
 
+def _ensure_flaresolverr_proxy(
+    api: ArrApiClient,
+    *,
+    flaresolverr_url: str,
+    console: Console,
+) -> int | None:
+    """Create/update FlareSolverr indexer proxy in Prowlarr and return its tag ID."""
+    tags: list[dict[str, Any]] = api.get("tag")
+    tag = next((t for t in tags if str(t.get("label", "")).lower() == "flaresolverr"), None)
+    if tag is None:
+        tag = api.post("tag", {"label": "flaresolverr"})
+    tag_id = int(tag["id"])
+
+    existing_proxies: list[dict[str, Any]] = api.get("indexerproxy")
+    existing = next(
+        (p for p in existing_proxies if p.get("implementation") == "FlareSolverr"),
+        None,
+    )
+    if existing is not None:
+        payload = dict(existing)
+    else:
+        schemas: list[dict[str, Any]] = api.get("indexerproxy/schema")
+        schema = next(
+            (s for s in schemas if s.get("implementation") == "FlareSolverr"),
+            None,
+        )
+        if schema is None:
+            console.print(
+                "[yellow]![/yellow] Prowlarr FlareSolverr proxy schema not found; skipping."
+            )
+            return None
+        payload = dict(schema)
+
+    payload["name"] = "FlareSolverr"
+    existing_tags = set(payload.get("tags") or [])
+    existing_tags.add(tag_id)
+    payload["tags"] = sorted(existing_tags)
+
+    overrides = {
+        "host": flaresolverr_url,
+        "requestTimeout": 60,
+    }
+    new_fields = []
+    for field_obj in payload.get("fields", []):
+        item = dict(field_obj)
+        if item.get("name") in overrides:
+            item["value"] = overrides[item["name"]]
+        new_fields.append(item)
+    payload["fields"] = new_fields
+
+    if existing is not None:
+        api.put(f"indexerproxy/{existing['id']}", payload)
+    else:
+        api.post("indexerproxy", payload)
+    return tag_id
+
+
 def configure_prowlarr(
     *,
     arr_api_keys: dict[str, str],
@@ -120,6 +177,7 @@ def configure_prowlarr(
     admin_creds: tuple[str, str] | None = None,
     indexers: list[IndexerSpec] | None = None,
     prowlarr_internal_url: str = "http://prowlarr:9696",
+    flaresolverr_url: str | None = None,
     console: Console,
     config_dir: Path = CONFIG_DIR,
     base_url: str = "http://127.0.0.1:9696",
@@ -197,6 +255,13 @@ def configure_prowlarr(
                 api.post("applications", payload)
             synced.append(display_name)
 
+        flaresolverr_configured = False
+        if flaresolverr_url:
+            if _ensure_flaresolverr_proxy(
+                api, flaresolverr_url=flaresolverr_url, console=console
+            ) is not None:
+                flaresolverr_configured = True
+
         added_indexers = _upsert_indexers(api, indexers or [], console)
         if added_indexers and synced:
             try:
@@ -207,6 +272,8 @@ def configure_prowlarr(
     details: list[str] = []
     if synced:
         details.append(f"synced: {', '.join(synced)}")
+    if flaresolverr_configured:
+        details.append("FlareSolverr proxy linked (tag: flaresolverr)")
     if added_indexers:
         details.append(f"indexers: {', '.join(added_indexers)}")
     console.print(
