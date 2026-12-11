@@ -18,8 +18,13 @@ from arr_installer.configurators.radarr import configure_radarr
 from arr_installer.configurators.recyclarr import configure_recyclarr
 from arr_installer.configurators.sabnzbd import configure_sabnzbd
 from arr_installer.configurators.sonarr import configure_sonarr
-from arr_installer.constants import CONFIG_DIR
+from arr_installer.constants import CONFIG_DIR, GLUETUN_ENV_FILE
 from arr_installer.docker.compose import compose_down, compose_up, write_compose_files
+from arr_installer.docker.vpn import (
+    build_gluetun_secret_env,
+    install_custom_openvpn_config,
+    write_gluetun_env_file,
+)
 from arr_installer.models import IndexerSpec, MigrationAction, RuntimeSecrets, StackState
 from arr_installer.state import diff_states, load_state, save_state
 from arr_installer.system.nas import apply_nas_mount
@@ -79,6 +84,15 @@ def _load_non_interactive(
         usenet_password=secrets_raw.get("usenet_password", ""),
         usenet_connections=int(secrets_raw.get("usenet_connections", 20)),
         indexers=indexers,
+        vpn_wireguard_private_key=secrets_raw.get("vpn_wireguard_private_key", ""),
+        vpn_wireguard_addresses=secrets_raw.get("vpn_wireguard_addresses", ""),
+        vpn_wireguard_public_key=secrets_raw.get("vpn_wireguard_public_key", ""),
+        vpn_wireguard_endpoint_ip=secrets_raw.get("vpn_wireguard_endpoint_ip", ""),
+        vpn_wireguard_endpoint_port=str(secrets_raw.get("vpn_wireguard_endpoint_port", "")),
+        vpn_wireguard_preshared_key=secrets_raw.get("vpn_wireguard_preshared_key", ""),
+        vpn_openvpn_user=secrets_raw.get("vpn_openvpn_user", ""),
+        vpn_openvpn_password=secrets_raw.get("vpn_openvpn_password", ""),
+        vpn_custom_openvpn_src=secrets_raw.get("vpn_custom_openvpn_src", ""),
     )
     migration_action: MigrationAction = raw.get("migration_action", "copy_keep")
     purge_removed = bool(raw.get("purge_removed_configs", False))
@@ -114,7 +128,7 @@ def execute_deployment(
     )
 
     console.rule("[bold cyan]Phase 2: Storage, NAS Mounts & TRaSH Directories[/bold cyan]")
-    if diff.needs_stack_stop_before_storage:
+    if diff.needs_stack_stop_before_storage or (not diff.is_first_install and diff.vpn_changed):
         compose_down(console, dry_run=dry_run)
 
     old_mount_point = existing.storage.mount_point if existing else None
@@ -141,6 +155,29 @@ def execute_deployment(
         )
 
     console.rule("[bold cyan]Phase 3: Docker Compose Stack[/bold cyan]")
+    if state.vpn.enabled:
+        if result.secrets.vpn_custom_openvpn_src:
+            install_custom_openvpn_config(
+                Path(result.secrets.vpn_custom_openvpn_src),
+                dry_run=dry_run,
+            )
+        vpn_env = build_gluetun_secret_env(state.vpn, result.secrets)
+        if vpn_env:
+            write_gluetun_env_file(vpn_env, dry_run=dry_run)
+            console.print(
+                f"[green]✓[/green] Saved root-only Gluetun VPN credentials to [cyan]{GLUETUN_ENV_FILE}[/cyan]."
+            )
+        elif not GLUETUN_ENV_FILE.exists() and not dry_run:
+            if state.vpn.provider == "custom" and state.vpn.vpn_type == "openvpn":
+                write_gluetun_env_file({}, dry_run=dry_run)
+            else:
+                raise RuntimeError(
+                    f"Gluetun VPN credentials file {GLUETUN_ENV_FILE} does not exist. "
+                    "Re-run and enter your VPN credentials."
+                )
+    elif not dry_run and GLUETUN_ENV_FILE.exists():
+        GLUETUN_ENV_FILE.unlink(missing_ok=True)
+
     write_compose_files(state, console, dry_run=dry_run)
     compose_up(console, pull=True, dry_run=dry_run)
 
@@ -175,6 +212,19 @@ def execute_deployment(
             console=console,
         )
 
+    qbit_via_vpn = state.vpn.routes_app("qbittorrent")
+    qbit_host = "gluetun" if qbit_via_vpn else "qbittorrent"
+    prowlarr_internal_url = (
+        "http://gluetun:9696"
+        if state.vpn.routes_app("prowlarr")
+        else "http://prowlarr:9696"
+    )
+    static_qbit_port: int | None = None
+    if state.vpn.firewall_vpn_input_ports:
+        first_port = state.vpn.firewall_vpn_input_ports.split(",")[0].strip()
+        if first_port.isdigit():
+            static_qbit_port = int(first_port)
+
     if "qbittorrent" in state.apps:
         if (
             existing is not None
@@ -189,12 +239,16 @@ def execute_deployment(
             qbit_creds = configure_qbittorrent(
                 result.secrets,
                 console=console,
+                via_vpn=qbit_via_vpn,
+                vpn_port_forwarding=state.vpn.port_forwarding,
+                static_listen_port=static_qbit_port,
             )
 
     if "radarr" in state.apps:
         arr_keys["radarr"] = configure_radarr(
             sabnzbd_api_key=sab_key,
             qbittorrent_creds=qbit_creds,
+            qbittorrent_host=qbit_host,
             admin_creds=admin_creds,
             console=console,
         )
@@ -203,6 +257,7 @@ def execute_deployment(
         arr_keys["sonarr"] = configure_sonarr(
             sabnzbd_api_key=sab_key,
             qbittorrent_creds=qbit_creds,
+            qbittorrent_host=qbit_host,
             admin_creds=admin_creds,
             console=console,
         )
@@ -211,6 +266,7 @@ def execute_deployment(
         arr_keys["lidarr"] = configure_lidarr(
             sabnzbd_api_key=sab_key,
             qbittorrent_creds=qbit_creds,
+            qbittorrent_host=qbit_host,
             admin_creds=admin_creds,
             console=console,
         )
@@ -221,6 +277,7 @@ def execute_deployment(
             removed_apps=diff.removed_apps,
             admin_creds=admin_creds,
             indexers=result.secrets.indexers,
+            prowlarr_internal_url=prowlarr_internal_url,
             console=console,
         )
 

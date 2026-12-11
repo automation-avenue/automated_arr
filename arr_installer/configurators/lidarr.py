@@ -20,6 +20,7 @@ def configure_lidarr(
     *,
     sabnzbd_api_key: str | None,
     qbittorrent_creds: tuple[str, str] | None = None,
+    qbittorrent_host: str = "qbittorrent",
     admin_creds: tuple[str, str] | None = None,
     console: Console,
     config_dir: Path = CONFIG_DIR,
@@ -62,6 +63,7 @@ def configure_lidarr(
                 password=qbittorrent_creds[1],
                 category_field="musicCategory",
                 category_value="music",
+                host=qbittorrent_host,
             )
             linked.append("qBittorrent")
 

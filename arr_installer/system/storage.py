@@ -48,7 +48,10 @@ def ensure_trash_directories(
     STACK_DIR.mkdir(parents=True, exist_ok=True)
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     _safe_chown(CONFIG_DIR, state.puid, state.pgid)
-    for app in state.apps:
+    app_config_dirs = list(state.apps)
+    if state.vpn.enabled and "gluetun" not in app_config_dirs:
+        app_config_dirs.append("gluetun")
+    for app in app_config_dirs:
         app_cfg = CONFIG_DIR / app
         app_cfg.mkdir(parents=True, exist_ok=True)
         _safe_chown(app_cfg, state.puid, state.pgid)

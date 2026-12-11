@@ -20,6 +20,7 @@ def configure_sonarr(
     *,
     sabnzbd_api_key: str | None,
     qbittorrent_creds: tuple[str, str] | None = None,
+    qbittorrent_host: str = "qbittorrent",
     admin_creds: tuple[str, str] | None = None,
     console: Console,
     config_dir: Path = CONFIG_DIR,
@@ -63,6 +64,7 @@ def configure_sonarr(
                 password=qbittorrent_creds[1],
                 category_field="tvCategory",
                 category_value="tv",
+                host=qbittorrent_host,
             )
             linked.append("qBittorrent")
 

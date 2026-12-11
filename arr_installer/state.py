@@ -41,6 +41,7 @@ def diff_states(old: StackState | None, new: StackState) -> StateDiff:
             nas_mount_changed=(new.storage.mode == "nas"),
             incomplete_mode_changed=False,
             recyclarr_preset_changed=False,
+            vpn_changed=new.vpn.enabled,
         )
 
     old_set = set(old.apps)
@@ -63,6 +64,7 @@ def diff_states(old: StackState | None, new: StackState) -> StateDiff:
         != new.storage.sabnzbd_local_incomplete_path
     )
     recyclarr_preset_changed = old.recyclarr_preset != new.recyclarr_preset
+    vpn_changed = old.vpn != new.vpn
 
     return StateDiff(
         is_first_install=False,
@@ -74,4 +76,5 @@ def diff_states(old: StackState | None, new: StackState) -> StateDiff:
         nas_mount_changed=nas_mount_changed,
         incomplete_mode_changed=incomplete_mode_changed,
         recyclarr_preset_changed=recyclarr_preset_changed,
+        vpn_changed=vpn_changed,
     )

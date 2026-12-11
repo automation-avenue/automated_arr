@@ -16,9 +16,17 @@ from arr_installer.constants import (
     DEFAULT_LOCAL_INCOMPLETE_DIR,
     DEFAULT_LOCAL_MEDIA_DIR,
     DEFAULT_NAS_MOUNT_POINT,
+    GLUETUN_ENV_FILE,
     RECYCLARR_PRESETS,
 )
 from arr_installer.docker.registry import APP_ORDER, APP_REGISTRY
+from arr_installer.docker.vpn import (
+    VPN_PROVIDER_ORDER,
+    VPN_PROVIDERS,
+    fetch_nordvpn_wireguard_key,
+    get_provider_spec,
+    parse_wireguard_conf,
+)
 from arr_installer.models import (
     IndexerSpec,
     MigrationAction,
@@ -28,6 +36,7 @@ from arr_installer.models import (
     StackState,
     StateDiff,
     StorageConfig,
+    VpnConfig,
 )
 from arr_installer.state import diff_states
 from arr_installer.system.nas import (
@@ -93,17 +102,39 @@ def _ask(question: questionary.Question):
     return answer
 
 
-def _prompt_apps(existing: StackState | None) -> list[str]:
+def _prompt_vpn_mode(existing: StackState | None) -> bool:
+    """Ask upfront whether to deploy standard stack or Gluetun VPN-protected stack."""
+    default_mode = "vpn" if (existing and existing.vpn.enabled) else "standard"
+    mode = _ask(
+        questionary.select(
+            "Choose your installation mode:",
+            choices=[
+                Choice(
+                    "Standard *arr Stack (No VPN — classic setup)",
+                    value="standard",
+                ),
+                Choice(
+                    "VPN-Protected *arr Stack with Gluetun kill-switch (routes torrents through VPN)",
+                    value="vpn",
+                ),
+            ],
+            default=default_mode,
+            style=_STYLE,
+        )
+    )
+    return mode == "vpn"
+
+
+def _prompt_apps(existing: StackState | None, *, vpn_enabled: bool = False) -> list[str]:
     selected_defaults = set(existing.apps) if existing else None
     choices: list[Choice] = []
     for app_id in APP_ORDER:
         app = APP_REGISTRY[app_id]
         port_tag = f"[:{app.port}]" if app.port else "[cron]"
-        checked = (
-            (app_id in selected_defaults)
-            if selected_defaults is not None
-            else app.default_selected
-        )
+        if selected_defaults is not None:
+            checked = app_id in selected_defaults
+        else:
+            checked = app.default_selected or (vpn_enabled and app_id == "qbittorrent")
         choices.append(
             Choice(
                 title=f"{app.name:<11} {port_tag:<8} {app.description}",
@@ -124,6 +155,367 @@ def _prompt_apps(existing: StackState | None) -> list[str]:
         if apps:
             return apps
         print("Please select at least one program.")
+
+
+def _prompt_vpn_config(
+    existing: StackState | None,
+    apps: list[str],
+    secrets: RuntimeSecrets,
+    console: Console,
+) -> VpnConfig:
+    """Collect Gluetun VPN provider, protocol, routing, and credentials."""
+    prev = existing.vpn if existing else VpnConfig()
+
+    console.print(
+        Panel.fit(
+            "[bold cyan]Gluetun VPN Kill-Switch Configuration[/bold cyan]\n"
+            "Routed apps share Gluetun's network namespace — if the VPN tunnel drops, "
+            "all torrent traffic is blocked automatically.\n"
+            "• qBittorrent WebUI stays on [bold]:8081[/bold] (published via Gluetun); "
+            "host torrent port [bold]6881[/bold] is closed so peers only connect via VPN.\n"
+            "• Radarr/Sonarr/Lidarr are automatically pointed to [bold]gluetun:8081[/bold].",
+            border_style="cyan",
+        )
+    )
+
+    # Which apps to route through Gluetun
+    routable = [a for a in ("qbittorrent", "prowlarr") if a in apps]
+    if len(routable) == 2:
+        default_route = "both" if ("prowlarr" in prev.routed_apps) else "qbittorrent"
+        route_choice = _ask(
+            questionary.select(
+                "Which apps should route their traffic through the Gluetun VPN tunnel?",
+                choices=[
+                    Choice(
+                        "qBittorrent only (Recommended — fastest & standard TRaSH setup)",
+                        value="qbittorrent",
+                    ),
+                    Choice(
+                        "qBittorrent + Prowlarr (also hides indexer lookups / bypasses ISP blocks)",
+                        value="both",
+                    ),
+                ],
+                default=default_route,
+                style=_STYLE,
+            )
+        )
+        routed_apps = ["qbittorrent", "prowlarr"] if route_choice == "both" else ["qbittorrent"]
+    elif routable:
+        routed_apps = list(routable)
+    else:
+        routed_apps = []
+
+    # Provider selection
+    prev_spec_id = prev.provider
+    if prev.provider == "custom":
+        prev_spec_id = "custom_wg" if prev.vpn_type == "wireguard" else "custom_ovpn"
+    if prev_spec_id not in VPN_PROVIDERS:
+        prev_spec_id = "protonvpn"
+
+    spec_id: str = _ask(
+        questionary.select(
+            "Select your VPN provider:",
+            choices=[
+                Choice(title=VPN_PROVIDERS[pid].display_name, value=pid)
+                for pid in VPN_PROVIDER_ORDER
+            ],
+            default=prev_spec_id,
+            style=_STYLE,
+        )
+    )
+    spec = VPN_PROVIDERS[spec_id]
+    console.print(f"[dim]Tip: {spec.credential_hint}[/dim]")
+
+    # Protocol selection
+    if len(spec.protocols) > 1:
+        default_proto = prev.vpn_type if prev.vpn_type in spec.protocols else spec.protocols[0]
+        vpn_type = _ask(
+            questionary.select(
+                f"Select VPN protocol for {spec.gluetun_provider.title()}:",
+                choices=[
+                    Choice(
+                        f"{p.upper()}"
+                        + (" (Recommended)" if idx == 0 else ""),
+                        value=p,
+                    )
+                    for idx, p in enumerate(spec.protocols)
+                ],
+                default=default_proto,
+                style=_STYLE,
+            )
+        )
+    else:
+        vpn_type = spec.protocols[0]
+
+    # ProtonVPN Free vs Paid + Port Forwarding options
+    free_only = False
+    port_forwarding = False
+    firewall_vpn_input_ports = prev.firewall_vpn_input_ports
+
+    if spec.supports_free_only:
+        tier = _ask(
+            questionary.select(
+                "Which ProtonVPN plan are you using?",
+                choices=[
+                    Choice("Paid plan (Proton VPN Plus / Unlimited — supports P2P & Port Forwarding)", value="paid"),
+                    Choice("Free tier (FREE_ONLY=on — no P2P/torrenting or port forwarding)", value="free"),
+                ],
+                default="free" if prev.free_only else "paid",
+                style=_STYLE,
+            )
+        )
+        free_only = tier == "free"
+
+    if spec.supports_port_forwarding and vpn_type in spec.port_forwarding_protocols and not free_only:
+        port_forwarding = _ask(
+            questionary.confirm(
+                "Enable Gluetun native VPN Port Forwarding (auto-updates qBittorrent listen port)?",
+                default=prev.port_forwarding if existing and prev.enabled else True,
+                style=_STYLE,
+            )
+        )
+
+    if spec.supports_static_input_port:
+        firewall_vpn_input_ports = _ask(
+            questionary.text(
+                "Optional static forwarded port (e.g. AirVPN reserved port; leave empty if none):",
+                default=prev.firewall_vpn_input_ports,
+                validate=lambda v: (
+                    True
+                    if not v.strip() or all(p.strip().isdigit() for p in v.split(","))
+                    else "Enter numeric port(s) separated by commas, or leave empty"
+                ),
+                style=_STYLE,
+            )
+        ).strip()
+
+    # Check if we can reuse existing root-only Gluetun credentials on re-run
+    reuse_creds = False
+    if (
+        existing
+        and existing.vpn.enabled
+        and existing.vpn.provider == spec.gluetun_provider
+        and existing.vpn.vpn_type == vpn_type
+        and GLUETUN_ENV_FILE.exists()
+    ):
+        reuse_creds = _ask(
+            questionary.confirm(
+                f"Keep existing saved VPN credentials in {GLUETUN_ENV_FILE}?",
+                default=True,
+                style=_STYLE,
+            )
+        )
+
+    custom_ovpn_path = prev.custom_openvpn_config_path
+    if not reuse_creds:
+        if vpn_type == "wireguard":
+            _prompt_wireguard_credentials(spec, secrets, console)
+        else:
+            if spec.id == "custom_ovpn":
+                src = _ask(
+                    questionary.text(
+                        "Path to your custom .ovpn / .conf file on this server:",
+                        default=custom_ovpn_path,
+                        validate=lambda v: (
+                            True
+                            if v.strip() and Path(v.strip()).expanduser().is_file()
+                            else "File not found — enter a valid .ovpn file path"
+                        ),
+                        style=_STYLE,
+                    )
+                ).strip()
+                resolved = str(Path(src).expanduser())
+                secrets.vpn_custom_openvpn_src = resolved
+                custom_ovpn_path = resolved
+                secrets.vpn_openvpn_user = _ask(
+                    questionary.text(
+                        "OpenVPN username (leave empty if embedded in .ovpn):",
+                        style=_STYLE,
+                    )
+                ).strip()
+                if secrets.vpn_openvpn_user:
+                    secrets.vpn_openvpn_password = _ask(
+                        questionary.password("OpenVPN password:", style=_STYLE)
+                    )
+            else:
+                secrets.vpn_openvpn_user = _ask(
+                    questionary.text(
+                        f"{spec.gluetun_provider.title()} OpenVPN service username:",
+                        validate=lambda v: True if v.strip() else "Username cannot be empty",
+                        style=_STYLE,
+                    )
+                ).strip()
+                secrets.vpn_openvpn_password = _ask(
+                    questionary.password(
+                        f"{spec.gluetun_provider.title()} OpenVPN service password:",
+                        validate=lambda v: True if v.strip() else "Password cannot be empty",
+                        style=_STYLE,
+                    )
+                )
+
+    # Server location filter (not needed for custom configs)
+    server_countries = ""
+    server_regions = ""
+    if spec.gluetun_provider != "custom":
+        if spec.uses_regions:
+            server_regions = _ask(
+                questionary.text(
+                    "VPN Server Region (e.g. CA Toronto, Netherlands — leave empty for auto):",
+                    default=prev.server_regions,
+                    style=_STYLE,
+                )
+            ).strip()
+        else:
+            server_countries = _ask(
+                questionary.text(
+                    "VPN Server Country (e.g. Netherlands, Switzerland, United States — leave empty for auto):",
+                    default=prev.server_countries,
+                    style=_STYLE,
+                )
+            ).strip()
+
+    return VpnConfig(
+        enabled=True,
+        provider=spec.gluetun_provider,
+        vpn_type=vpn_type,
+        server_countries=server_countries,
+        server_regions=server_regions,
+        port_forwarding=port_forwarding,
+        free_only=free_only,
+        firewall_vpn_input_ports=firewall_vpn_input_ports,
+        routed_apps=routed_apps,
+        outbound_subnets=prev.outbound_subnets or "192.168.0.0/16,10.0.0.0/8,172.16.0.0/12",
+        custom_openvpn_config_path=custom_ovpn_path,
+    )
+
+
+def _prompt_wireguard_credentials(
+    spec,
+    secrets: RuntimeSecrets,
+    console: Console,
+) -> None:
+    """Prompt for WireGuard credentials, with .conf file import & NordVPN token exchange."""
+    if spec.supports_nord_token_exchange:
+        method = _ask(
+            questionary.select(
+                "How would you like to provide your NordVPN WireGuard private key?",
+                choices=[
+                    Choice("Fetch automatically from a NordVPN Access Token (easiest)", value="token"),
+                    Choice("Paste WIREGUARD_PRIVATE_KEY directly", value="manual"),
+                ],
+                style=_STYLE,
+            )
+        )
+        if method == "token":
+            while True:
+                token = _ask(
+                    questionary.password(
+                        "Paste your NordVPN Access Token:",
+                        validate=lambda v: True if v.strip() else "Token cannot be empty",
+                        style=_STYLE,
+                    )
+                ).strip()
+                try:
+                    with console.status("Exchanging NordVPN token for WireGuard private key..."):
+                        secrets.vpn_wireguard_private_key = fetch_nordvpn_wireguard_key(token)
+                    console.print("[green]✓[/green] Retrieved NordVPN WireGuard private key.")
+                    return
+                except Exception as exc:
+                    console.print(f"[red]Failed to fetch key from NordVPN API:[/red] {exc}")
+                    retry = _ask(
+                        questionary.confirm("Try again?", default=True, style=_STYLE)
+                    )
+                    if not retry:
+                        break
+
+    parsed: dict[str, str] = {}
+    if spec.wg_needs_addresses or spec.wg_needs_endpoint or spec.id == "protonvpn":
+        input_method = _ask(
+            questionary.select(
+                "How would you like to enter WireGuard settings?",
+                choices=[
+                    Choice("Paste Private Key / fields manually", value="manual"),
+                    Choice("Import from a downloaded WireGuard .conf file on this server", value="file"),
+                ],
+                default="file" if spec.wg_needs_endpoint else "manual",
+                style=_STYLE,
+            )
+        )
+        if input_method == "file":
+            conf_path = _ask(
+                questionary.text(
+                    "Path to WireGuard .conf file:",
+                    validate=lambda v: (
+                        True
+                        if v.strip() and Path(v.strip()).expanduser().is_file()
+                        else "File not found — enter a valid .conf path"
+                    ),
+                    style=_STYLE,
+                )
+            ).strip()
+            parsed = parse_wireguard_conf(
+                Path(conf_path).expanduser().read_text(encoding="utf-8", errors="ignore")
+            )
+            if parsed.get("private_key"):
+                console.print("[green]✓[/green] Imported WireGuard fields from .conf file.")
+
+    if parsed.get("private_key"):
+        secrets.vpn_wireguard_private_key = parsed["private_key"]
+    else:
+        secrets.vpn_wireguard_private_key = _ask(
+            questionary.password(
+                "WireGuard Private Key (PrivateKey from your provider config):",
+                validate=lambda v: True if v.strip() else "Private key cannot be empty",
+                style=_STYLE,
+            )
+        ).strip()
+
+    if spec.wg_needs_addresses:
+        if parsed.get("addresses"):
+            secrets.vpn_wireguard_addresses = parsed["addresses"]
+        else:
+            secrets.vpn_wireguard_addresses = _ask(
+                questionary.text(
+                    "WireGuard Address CIDR (e.g. 10.64.0.2/32 from your .conf):",
+                    validate=lambda v: True if "/" in v.strip() else "Include CIDR mask (e.g. 10.64.0.2/32)",
+                    style=_STYLE,
+                )
+            ).strip()
+
+    if spec.wg_needs_endpoint:
+        secrets.vpn_wireguard_public_key = parsed.get("public_key") or _ask(
+            questionary.text(
+                "WireGuard Server Public Key:",
+                validate=lambda v: True if v.strip() else "Public key cannot be empty",
+                style=_STYLE,
+            )
+        ).strip()
+        secrets.vpn_wireguard_endpoint_ip = parsed.get("endpoint_ip") or _ask(
+            questionary.text(
+                "WireGuard Server Endpoint IP (numeric IP, e.g. 198.51.100.1):",
+                validate=lambda v: True if v.strip() else "Endpoint IP cannot be empty",
+                style=_STYLE,
+            )
+        ).strip()
+        secrets.vpn_wireguard_endpoint_port = parsed.get("endpoint_port") or _ask(
+            questionary.text(
+                "WireGuard Server Endpoint Port:",
+                default="51820",
+                validate=lambda v: True if v.strip().isdigit() else "Enter a numeric port",
+                style=_STYLE,
+            )
+        ).strip()
+
+    if spec.wg_optional_preshared_key:
+        if parsed.get("preshared_key"):
+            secrets.vpn_wireguard_preshared_key = parsed["preshared_key"]
+        elif not parsed:
+            secrets.vpn_wireguard_preshared_key = _ask(
+                questionary.password(
+                    "Optional WireGuard Preshared Key (press Enter to skip):",
+                    style=_STYLE,
+                )
+            ).strip()
 
 
 def _prompt_nas_storage(
@@ -413,6 +805,18 @@ def _render_summary(
 
     table.add_row("Host", f"{sys_info.os_pretty_name} ({sys_info.primary_ip})")
     table.add_row("Selected Apps", ", ".join(APP_REGISTRY[a].name for a in state.apps))
+    if state.vpn.enabled:
+        routed = ", ".join(APP_REGISTRY[a].name for a in state.vpn.routed_apps if a in state.apps) or "None"
+        loc = state.vpn.server_countries or state.vpn.server_regions or "Auto"
+        pf_note = ", Port Forwarding=ON" if state.vpn.port_forwarding else ""
+        free_note = ", Free tier" if state.vpn.free_only else ""
+        table.add_row(
+            "VPN Kill-Switch (Gluetun)",
+            f"{state.vpn.provider} ({state.vpn.vpn_type.upper()}, location={loc}{pf_note}{free_note}) "
+            f"→ routing: {routed}",
+        )
+    else:
+        table.add_row("VPN Kill-Switch (Gluetun)", "Disabled (Standard mode)")
     if diff.added_apps and not diff.is_first_install:
         table.add_row("Apps to Add", f"[green]{', '.join(diff.added_apps)}[/green]")
     if diff.removed_apps:
@@ -667,13 +1071,23 @@ def run_wizard(
 
     secrets = RuntimeSecrets()
 
-    # 1. Apps checklist
-    apps = _prompt_apps(existing)
+    # 1. Installation mode: Standard vs Gluetun VPN kill-switch
+    vpn_enabled = _prompt_vpn_mode(existing)
 
-    # 2. Unified Web UI credentials upfront for ALL selected apps
+    # 2. Apps checklist
+    apps = _prompt_apps(existing, vpn_enabled=vpn_enabled)
+
+    # 3. Gluetun VPN setup (if VPN mode selected)
+    vpn_cfg = (
+        _prompt_vpn_config(existing, apps, secrets, console)
+        if vpn_enabled
+        else VpnConfig(enabled=False)
+    )
+
+    # 4. Unified Web UI credentials upfront for ALL selected apps
     admin_username = _prompt_unified_credentials(existing, apps, secrets)
 
-    # 3. Storage & NAS discovery
+    # 5. Storage & NAS discovery
     storage = _prompt_storage(existing, apps, secrets, console)
 
     # 4. TRaSH / Recyclarr preset
@@ -753,6 +1167,7 @@ def run_wizard(
     new_state = StackState(
         apps=apps,
         storage=storage,
+        vpn=vpn_cfg,
         puid=existing.puid if existing else sys_info.default_uid,
         pgid=existing.pgid if existing else sys_info.default_gid,
         username=existing.username if existing else sys_info.default_user,

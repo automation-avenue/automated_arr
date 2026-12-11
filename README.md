@@ -4,7 +4,8 @@ Interactive, TRaSH-Guides-compliant `*arr` stack installer, NAS share discoverer
 
 ## Features
 
-- **Guided TUI Wizard with Checkboxes ("Ticks")**: Toggle which services to install or remove:
+- **Guided TUI Wizard with Checkboxes ("Ticks")**: Choose upfront between **Standard Mode** (no VPN) or **Gluetun VPN Kill-Switch Mode**, then toggle which services to install or remove:
+  - **Gluetun VPN** *(optional upfront mode)* — Firewall kill-switch container (`WireGuard` & `OpenVPN`) supporting **ProtonVPN, NordVPN, Surfshark, Mullvad, PIA, AirVPN**, plus **Custom WireGuard (`.conf` import) / Custom OpenVPN (`.ovpn`)**, with automatic VPN tunnel IP verification and optional NAT-PMP/PIA port forwarding for qBittorrent
   - **Radarr** (`:7878`) — Movies
   - **Sonarr** (`:8989`) — TV Shows
   - **Lidarr** (`:8686`) — Music
@@ -36,6 +37,14 @@ cd automated_arr
 sudo ./install.sh
 ```
 
+> **Looking for the exact version shown in the original YouTube video (pre-Gluetun)?**
+> Clone the `v1.0.0` release tag instead:
+> ```bash
+> git clone --branch v1.0.0 https://github.com/automation-avenue/automated_arr.git
+> cd automated_arr
+> sudo ./install.sh
+> ```
+
 ### Optional CLI Flags
 
 - **Preview without making changes**:
@@ -47,6 +56,50 @@ sudo ./install.sh
   sudo ./install.sh --config my-stack.json
   ```
 
+## Gluetun VPN Setup & Getting Provider Credentials
+
+When you select **VPN-Protected `*arr` Stack with Gluetun kill-switch** at the start of `sudo ./install.sh`, routed containers (qBittorrent by default, and optionally Prowlarr) share Gluetun's network namespace. If the VPN drops, Gluetun's built-in firewall blocks all traffic automatically.
+
+> **Important:** In Gluetun mode, qBittorrent's WebUI stays on `:8081` (published via Gluetun), host torrent port `6881` is closed, and Radarr/Sonarr/Lidarr are automatically configured to reach qBittorrent at `gluetun:8081`. Credentials are saved root-only (`0600`) in `/etc/arr-stack/.gluetun.env`.
+
+### How to get credentials for each provider
+
+- **ProtonVPN (Recommended — WireGuard + NAT-PMP Port Forwarding)**
+  1. Sign in at `https://account.protonvpn.com` → **Downloads** → **WireGuard configuration**.
+  2. Choose **GNU/Linux**, enable **NAT-PMP (Port Forwarding)** *(requires Proton VPN Plus/Unlimited)*, pick any server, and click **Create**.
+  3. Open the `.conf` file and copy **`PrivateKey`** (or import the `.conf` file directly in the wizard).
+  4. *Free tier note:* Select **Free tier** in the wizard (`FREE_ONLY=on`), though note Proton Free does not support P2P/torrenting or port forwarding.
+
+- **NordVPN (OpenVPN Service Credentials or WireGuard)**
+  1. Sign in at `https://my.nordaccount.com` → **NordVPN** → **Manual setup** → **Set up NordVPN manually**.
+  2. **For OpenVPN (easiest):** Copy the **Service credentials** (**Username** and **Password** — do *not* use your regular account email/password).
+  3. **For WireGuard (NordLynx):** On the same page, generate an **Access token** — the wizard can automatically exchange it for your WireGuard private key.
+
+- **Surfshark (WireGuard or OpenVPN)**
+  1. Sign in at `https://my.surfshark.com` → **VPN** → **Manual setup**.
+  2. **WireGuard:** Generate a keypair, download a `.conf` file, and provide **`PrivateKey`** + IPv4 **`Address`** (e.g. `10.14.0.2/16`), or import the `.conf` file directly.
+  3. **OpenVPN:** Use the manual setup **Service Username** and **Password**.
+
+- **Mullvad (WireGuard)**
+  1. Sign in at `https://mullvad.net/account` → **WireGuard configuration** → generate a key and download the `.conf` file.
+  2. Provide **`PrivateKey`** and the IPv4 **`Address`** (e.g. `10.x.x.x/32`), or import the `.conf` file directly in the wizard.
+
+- **Private Internet Access / PIA (OpenVPN + Native Port Forwarding)**
+  1. Use your PIA account username (e.g. `p1234567`) and password.
+  2. Leave **Port Forwarding** enabled in the wizard and optionally enter a region (e.g. `CA Toronto`, `Netherlands`).
+
+- **AirVPN (WireGuard or OpenVPN + Static Port Forwarding)**
+  1. Go to **Client Area → Config Generator** to get a WireGuard `.conf` (or OpenVPN credentials).
+  2. Optionally reserve a forwarded port at `https://airvpn.org/ports` and enter it when prompted.
+
+- **Custom WireGuard / Custom OpenVPN**
+  - **Custom WireGuard:** Import any provider's `.conf` file directly (or enter `PrivateKey`, `Address`, `PublicKey`, and numeric `Endpoint IP:Port`).
+  - **Custom OpenVPN:** Point the wizard to your `.ovpn` file (must use a numeric server IP, not a hostname) plus optional username/password.
+
+### Verifying your VPN tunnel & kill-switch
+
+At the end of installation, the Verification Dashboard automatically queries the public IP from **inside** qBittorrent and confirms `VPN IP ≠ Host IP`. To verify BitTorrent peer/tracker traffic directly, paste the free **Torrent Address Detection** magnet link from `https://ipleak.net` into qBittorrent — the page will display your VPN IP instead of your home ISP IP.
+
 ## Architecture & Paths on Server
 
 | Path | Purpose |
@@ -56,6 +109,7 @@ sudo ./install.sh
 | `/opt/arr-stack/state.json` | Persisted wizard selections for re-runs & migrations |
 | `/opt/arr-stack/config/<app>` | App configs & SQLite databases (always on local SSD) |
 | `/etc/arr-stack/.smbcredentials` | Root-only (`0600`) SMB credentials when SMB auth is used |
+| `/etc/arr-stack/.gluetun.env` | Root-only (`0600`) Gluetun VPN private keys / credentials when VPN mode is enabled |
 | `/etc/systemd/system/docker.service.d/arr-mounts.conf` | Ensures Docker waits for NAS mount before starting containers |
 
 ## Development & Tests

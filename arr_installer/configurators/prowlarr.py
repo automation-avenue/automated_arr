@@ -119,6 +119,7 @@ def configure_prowlarr(
     removed_apps: list[str] | None = None,
     admin_creds: tuple[str, str] | None = None,
     indexers: list[IndexerSpec] | None = None,
+    prowlarr_internal_url: str = "http://prowlarr:9696",
     console: Console,
     config_dir: Path = CONFIG_DIR,
     base_url: str = "http://127.0.0.1:9696",
@@ -178,7 +179,7 @@ def configure_prowlarr(
             payload["syncLevel"] = "fullSync"
 
             overrides = {
-                "prowlarrUrl": "http://prowlarr:9696",
+                "prowlarrUrl": prowlarr_internal_url,
                 "baseUrl": internal_url,
                 "apiKey": app_key,
             }

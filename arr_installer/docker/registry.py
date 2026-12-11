@@ -109,6 +109,17 @@ APP_REGISTRY: dict[str, AppDefinition] = {
         health_path="",
         internal_url="",
     ),
+    "gluetun": AppDefinition(
+        id="gluetun",
+        name="Gluetun VPN",
+        description="VPN client & firewall kill-switch container (WireGuard / OpenVPN)",
+        image="qmcgaw/gluetun:latest",
+        port=None,
+        default_selected=False,
+        category="vpn",
+        health_path="",
+        internal_url="",
+    ),
 }
 
-APP_ORDER: list[str] = list(APP_REGISTRY.keys())
+APP_ORDER: list[str] = [k for k, v in APP_REGISTRY.items() if v.category != "vpn"]

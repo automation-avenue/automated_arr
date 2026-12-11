@@ -15,6 +15,7 @@ from rich.console import Console
 
 from arr_installer.configurators.base import wait_for_http
 from arr_installer.constants import COMPOSE_FILE, CONFIG_DIR
+from arr_installer.docker.vpn import read_gluetun_forwarded_port
 from arr_installer.models import RuntimeSecrets
 from arr_installer.system.ubuntu import run_cmd
 
@@ -193,6 +194,9 @@ def configure_qbittorrent(
     client: httpx.Client | None = None,
     skip_wait: bool = False,
     temp_password_override: str | None = None,
+    via_vpn: bool = False,
+    vpn_port_forwarding: bool = False,
+    static_listen_port: int | None = None,
 ) -> tuple[str, str]:
     """Configure qBittorrent per TRaSH Guides and apply unified admin credentials.
 
@@ -263,6 +267,18 @@ def configure_qbittorrent(
             "incomplete_files_ext": True,
             "preallocate_all": False,
         }
+        if via_vpn:
+            prefs["upnp"] = False
+            if vpn_port_forwarding:
+                # Allow Gluetun (sharing 127.0.0.1 in the same network namespace) to update listen_port
+                prefs["bypass_local_auth"] = True
+                prefs["random_port"] = False
+                pf_port = read_gluetun_forwarded_port(config_dir)
+                if pf_port:
+                    prefs["listen_port"] = pf_port
+            elif static_listen_port:
+                prefs["random_port"] = False
+                prefs["listen_port"] = static_listen_port
         if target_user:
             prefs["web_ui_username"] = target_user
         if target_pass:

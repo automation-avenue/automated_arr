@@ -12,6 +12,7 @@ from arr_installer.constants import (
     CONFIG_DIR,
     DOCKER_NETWORK,
     ENV_FILE,
+    GLUETUN_ENV_FILE,
     STACK_DIR,
 )
 from arr_installer.docker.registry import APP_REGISTRY
@@ -26,8 +27,12 @@ _JINJA_ENV = Environment(
 )
 
 
-def render_compose_yaml(state: StackState) -> str:
-    """Render docker-compose.yml for the chosen apps and storage layout."""
+def render_compose_yaml(
+    state: StackState,
+    *,
+    gluetun_env_file: Path = GLUETUN_ENV_FILE,
+) -> str:
+    """Render docker-compose.yml for the chosen apps, storage layout, and optional Gluetun VPN."""
     template = _JINJA_ENV.get_template("docker-compose.yml.j2")
     dri_groups: list[int] = []
     if state.render_gid is not None:
@@ -39,6 +44,7 @@ def render_compose_yaml(state: StackState) -> str:
         state.storage.mode == "nas"
         and state.storage.sabnzbd_incomplete_mode == "local_ssd"
     )
+    vpn = state.vpn
     return template.render(
         apps=state.apps,
         registry=APP_REGISTRY,
@@ -47,6 +53,10 @@ def render_compose_yaml(state: StackState) -> str:
         jellyfin_hw_transcoding=state.jellyfin_hw_transcoding,
         jellyfin_media_readonly=state.jellyfin_media_readonly,
         dri_groups=dri_groups,
+        vpn=vpn,
+        gluetun_env_file=str(gluetun_env_file),
+        qbit_via_vpn=vpn.routes_app("qbittorrent") and "qbittorrent" in state.apps,
+        prowlarr_via_vpn=vpn.routes_app("prowlarr") and "prowlarr" in state.apps,
     )
 
 

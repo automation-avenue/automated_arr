@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import uuid
 from dataclasses import dataclass
@@ -12,8 +13,23 @@ from rich.console import Console
 from rich.table import Table
 
 from arr_installer.docker.registry import APP_REGISTRY
+from arr_installer.docker.vpn import read_gluetun_forwarded_port
 from arr_installer.models import StackState
 from arr_installer.system.nas import is_mount_active
+from arr_installer.system.ubuntu import run_cmd
+
+
+@dataclass
+class VpnVerification:
+    """Result of Gluetun VPN tunnel and IP-isolation verification."""
+
+    healthy: bool
+    tunnel_verified: bool
+    vpn_ip: str = ""
+    vpn_location: str = ""
+    vpn_org: str = ""
+    forwarded_port: int | None = None
+    note: str = ""
 
 
 @dataclass
@@ -25,10 +41,12 @@ class VerificationReport:
     atomic_move_ok: bool
     app_health: dict[str, bool]
     warnings: list[str]
+    vpn: VpnVerification | None = None
 
     @property
     def all_critical_ok(self) -> bool:
-        return self.mount_ok and self.atomic_move_ok and all(self.app_health.values())
+        vpn_ok = self.vpn is None or (self.vpn.healthy and self.vpn.tunnel_verified)
+        return self.mount_ok and self.atomic_move_ok and all(self.app_health.values()) and vpn_ok
 
 
 def check_hardlink_and_atomic_move(media_root: str | Path) -> tuple[bool, bool, str | None]:
@@ -79,13 +97,100 @@ def check_hardlink_and_atomic_move(media_root: str | Path) -> tuple[bool, bool, 
     return hardlink_ok, atomic_ok, note
 
 
+def _fetch_host_public_ip(client: httpx.Client) -> str:
+    try:
+        resp = client.get("https://ipinfo.io/json", timeout=8.0)
+        if resp.status_code == 200:
+            return str(resp.json().get("ip", "")).strip()
+    except (httpx.HTTPError, ValueError):
+        pass
+    return ""
+
+
+def check_vpn_tunnel(state: StackState) -> VpnVerification:
+    """Verify Gluetun container health and confirm routed traffic exits via VPN IP != Host IP."""
+    inspect = run_cmd(
+        [
+            "docker",
+            "inspect",
+            "--format",
+            "{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}",
+            "gluetun",
+        ],
+        check=False,
+        capture=True,
+        timeout=10,
+    )
+    status = inspect.stdout.strip().lower()
+    healthy = inspect.returncode == 0 and status in ("healthy", "running")
+
+    # Query public IP from inside a routed container (proves end-to-end tunnel isolation)
+    egress_json: dict[str, str] = {}
+    probe_cmds: list[list[str]] = []
+    for routed_app in state.vpn.routed_apps:
+        if routed_app in state.apps:
+            probe_cmds.append(
+                ["docker", "exec", routed_app, "curl", "-fsS", "--max-time", "10", "https://ipinfo.io/json"]
+            )
+    probe_cmds.append(
+        ["docker", "exec", "gluetun", "wget", "-qO-", "-T", "10", "https://ipinfo.io/json"]
+    )
+    for cmd in probe_cmds:
+        res = run_cmd(cmd, check=False, capture=True, timeout=15)
+        if res.returncode == 0 and res.stdout.strip().startswith("{"):
+            try:
+                egress_json = json.loads(res.stdout)
+                break
+            except ValueError:
+                continue
+
+    vpn_ip = str(egress_json.get("ip", "")).strip()
+    city = str(egress_json.get("city", "")).strip()
+    country = str(egress_json.get("country", "")).strip()
+    org = str(egress_json.get("org", "")).strip()
+    loc = ", ".join(p for p in (city, country) if p)
+
+    with httpx.Client(timeout=8.0) as client:
+        host_ip = _fetch_host_public_ip(client)
+
+    forwarded_port = read_gluetun_forwarded_port() if state.vpn.port_forwarding else None
+
+    if not vpn_ip:
+        return VpnVerification(
+            healthy=healthy,
+            tunnel_verified=False,
+            forwarded_port=forwarded_port,
+            note="Could not query public IP from inside Gluetun/routed container (check `docker logs gluetun`).",
+        )
+
+    if host_ip and vpn_ip == host_ip:
+        return VpnVerification(
+            healthy=healthy,
+            tunnel_verified=False,
+            vpn_ip=vpn_ip,
+            vpn_location=loc,
+            vpn_org=org,
+            forwarded_port=forwarded_port,
+            note="WARNING: Container egress IP matches host public IP — VPN tunnel may not be active!",
+        )
+
+    return VpnVerification(
+        healthy=healthy,
+        tunnel_verified=True,
+        vpn_ip=vpn_ip,
+        vpn_location=loc,
+        vpn_org=org,
+        forwarded_port=forwarded_port,
+    )
+
+
 def run_verification(
     state: StackState,
     *,
     primary_ip: str,
     console: Console,
 ) -> VerificationReport:
-    """Verify storage mount, hardlinks/atomic moves, and service health."""
+    """Verify storage mount, hardlinks/atomic moves, VPN tunnel, and service health."""
     warnings: list[str] = []
 
     mount_ok = True
@@ -97,6 +202,12 @@ def run_verification(
     hardlink_ok, atomic_ok, fs_note = check_hardlink_and_atomic_move(state.storage.media_root)
     if fs_note:
         warnings.append(fs_note)
+
+    vpn_report: VpnVerification | None = None
+    if state.vpn.enabled:
+        vpn_report = check_vpn_tunnel(state)
+        if vpn_report.note:
+            warnings.append(vpn_report.note)
 
     app_health: dict[str, bool] = {}
     with httpx.Client(timeout=5.0, follow_redirects=True) as client:
@@ -132,6 +243,22 @@ def run_verification(
         "[green]PASS[/green]" if hardlink_ok else "[yellow]WARN[/yellow]",
         "Same inode verified" if hardlink_ok else "Disabled by NAS/SMB protocol",
     )
+    if vpn_report is not None:
+        vpn_ok = vpn_report.healthy and vpn_report.tunnel_verified
+        details_parts = []
+        if vpn_report.vpn_ip:
+            geo = f" ({vpn_report.vpn_location})" if vpn_report.vpn_location else ""
+            org = f" — {vpn_report.vpn_org}" if vpn_report.vpn_org else ""
+            details_parts.append(f"VPN IP {vpn_report.vpn_ip}{geo}{org} ≠ Host IP")
+        else:
+            details_parts.append("Tunnel check failed")
+        if vpn_report.forwarded_port:
+            details_parts.append(f"Forwarded port: {vpn_report.forwarded_port}")
+        table.add_row(
+            f"VPN Tunnel ({state.vpn.provider})",
+            "[green]PASS[/green]" if vpn_ok else "[red]FAIL[/red]",
+            " | ".join(details_parts),
+        )
 
     for app_id in state.apps:
         app = APP_REGISTRY[app_id]
@@ -160,17 +287,23 @@ def run_verification(
             f"  • Open SABnzbd ([cyan]http://{primary_ip}:8080[/cyan]) to add your Usenet provider (if skipped)."
         )
     if "qbittorrent" in state.apps:
-        console.print(
-            f"  • qBittorrent is running on [cyan]http://{primary_ip}:8081[/cyan] "
-            "(separate from SABnzbd :8080; Auto TMM & hardlinks ready)."
-        )
+        if state.vpn.routes_app("qbittorrent"):
+            console.print(
+                f"  • qBittorrent is running on [cyan]http://{primary_ip}:8081[/cyan] "
+                "behind the [bold]Gluetun VPN kill-switch[/bold] (verify torrent IP anytime at https://ipleak.net)."
+            )
+        else:
+            console.print(
+                f"  • qBittorrent is running on [cyan]http://{primary_ip}:8081[/cyan] "
+                "(separate from SABnzbd :8080; Auto TMM & hardlinks ready)."
+            )
     if "prowlarr" in state.apps:
         console.print(
             f"  • Open Prowlarr ([cyan]http://{primary_ip}:9696[/cyan]) and add your indexers — "
             "they will automatically sync to Radarr/Sonarr/Lidarr!"
         )
     console.print(
-        "  • Re-run [bold]sudo ./install.sh[/bold] anytime to add/remove apps or migrate Local ↔ NAS storage."
+        "  • Re-run [bold]sudo ./install.sh[/bold] anytime to add/remove apps, toggle Gluetun VPN, or migrate Local ↔ NAS storage."
     )
 
     return VerificationReport(
@@ -179,4 +312,5 @@ def run_verification(
         atomic_move_ok=atomic_ok,
         app_health=app_health,
         warnings=warnings,
+        vpn=vpn_report,
     )
