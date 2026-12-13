@@ -2,16 +2,19 @@
 
 from pathlib import Path
 
-STACK_DIR = Path("/opt/arr-stack")
+# Unraid: everything outside /mnt/user (and /boot) lives in RAM and is wiped on
+# reboot, so all persistent state goes on user shares. /mnt/user is canonical.
+STACK_DIR = Path("/mnt/user/appdata/arr-stack")
 CONFIG_DIR = STACK_DIR / "config"
 STATE_FILE = STACK_DIR / "state.json"
 COMPOSE_FILE = STACK_DIR / "docker-compose.yml"
 ENV_FILE = STACK_DIR / ".env"
 DEFAULT_LOCAL_INCOMPLETE_DIR = STACK_DIR / "incomplete"
-DEFAULT_LOCAL_MEDIA_DIR = Path("/srv/media")
+DEFAULT_LOCAL_MEDIA_DIR = Path("/mnt/user/data")
 DEFAULT_NAS_MOUNT_POINT = Path("/mnt/media")
 
-SMB_CREDENTIALS_DIR = Path("/etc/arr-stack")
+# Root-only (0700 dir / 0600 files) secrets: SMB creds, Jellyfin API key, VPN keys.
+SMB_CREDENTIALS_DIR = STACK_DIR / "secrets"
 SMB_CREDENTIALS_FILE = SMB_CREDENTIALS_DIR / ".smbcredentials"
 JELLYFIN_API_KEY_FILE = SMB_CREDENTIALS_DIR / ".jellyfin_apikey"
 GLUETUN_ENV_FILE = SMB_CREDENTIALS_DIR / ".gluetun.env"

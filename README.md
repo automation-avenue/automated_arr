@@ -28,10 +28,10 @@ Interactive, TRaSH-Guides-compliant `*arr` stack installer, NAS share discoverer
   - When using a NAS with SABnzbd, choose whether to keep SABnzbd's `incomplete` unpack folder on the mini PC's local SSD or on the NAS share.
 - **Full [TRaSH Guides](https://trash-guides.info/) Auto-Configuration**:
   - Unified `/data` container mount for instant atomic moves and hardlinks (`/data/usenet/{incomplete,complete/{movies,tv,music}}`, `/data/torrents`, `/data/media/{movies,tv,music}`).
-  - Local SSD config/SQLite storage (`/opt/arr-stack/config/<app>`).
+  - Persistent config/SQLite storage on the appdata share (`/mnt/user/appdata/arr-stack/config/<app>`), with media under `/mnt/user/data` by default.
   - Jellyfin-compatible TRaSH naming schemes, `copyUsingHardlinks=true`, `downloadPropersAndRepacks=doNotPrefer`, SABnzbd TRaSH settings & categories, Prowlarr full sync, Recyclarr v8 TRaSH profiles/CFs, and Jellyfin libraries.
 - **Re-runnable & Live Storage Migration**:
-  - Re-run `sudo ./install.sh` anytime to add/remove apps or migrate storage (e.g. Local → NAS or NAS → Local). Existing settings are pre-selected from `/opt/arr-stack/state.json`, mounts and `docker-compose.yml` are updated cleanly, and an optional `rsync -aH` step copies or moves existing media while preserving hardlinks.
+  - Re-run `sudo ./install.sh` anytime to add/remove apps or migrate storage (e.g. Local → NAS or NAS → Local). Existing settings are pre-selected from `/mnt/user/appdata/arr-stack/state.json`, mounts and `docker-compose.yml` are updated cleanly, and an optional `rsync -aH` step copies or moves existing media while preserving hardlinks.
 
 ## Quick Start (on Ubuntu Server)
 
@@ -64,7 +64,7 @@ sudo ./install.sh
 
 When you select **VPN-Protected `*arr` Stack with Gluetun kill-switch** at the start of `sudo ./install.sh`, routed containers (qBittorrent by default, and optionally Prowlarr) share Gluetun's network namespace. If the VPN drops, Gluetun's built-in firewall blocks all traffic automatically.
 
-> **Important:** In Gluetun mode, qBittorrent's WebUI stays on `:8081` (published via Gluetun), host torrent port `6881` is closed, and Radarr/Sonarr/Lidarr are automatically configured to reach qBittorrent at `gluetun:8081`. Credentials are saved root-only (`0600`) in `/etc/arr-stack/.gluetun.env`.
+> **Important:** In Gluetun mode, qBittorrent's WebUI stays on `:8081` (published via Gluetun), host torrent port `6881` is closed, and Radarr/Sonarr/Lidarr are automatically configured to reach qBittorrent at `gluetun:8081`. Credentials are saved root-only (`0600`) in `/mnt/user/appdata/arr-stack/secrets/.gluetun.env`.
 
 ### How to get credentials for each provider
 
@@ -108,12 +108,12 @@ At the end of installation, the Verification Dashboard automatically queries the
 
 | Path | Purpose |
 | :--- | :--- |
-| `/opt/arr-stack/docker-compose.yml` | Generated Compose stack |
-| `/opt/arr-stack/.env` | PUID/PGID, TZ, `MEDIA_ROOT`, `CONFIG_DIR` |
-| `/opt/arr-stack/state.json` | Persisted wizard selections for re-runs & migrations |
-| `/opt/arr-stack/config/<app>` | App configs & SQLite databases (always on local SSD) |
-| `/etc/arr-stack/.smbcredentials` | Root-only (`0600`) SMB credentials when SMB auth is used |
-| `/etc/arr-stack/.gluetun.env` | Root-only (`0600`) Gluetun VPN private keys / credentials when VPN mode is enabled |
+| `/mnt/user/appdata/arr-stack/docker-compose.yml` | Generated Compose stack |
+| `/mnt/user/appdata/arr-stack/.env` | PUID/PGID, TZ, `MEDIA_ROOT`, `CONFIG_DIR` |
+| `/mnt/user/appdata/arr-stack/state.json` | Persisted wizard selections for re-runs & migrations |
+| `/mnt/user/appdata/arr-stack/config/<app>` | App configs & SQLite databases (appdata share; survives Unraid reboots) |
+| `/mnt/user/appdata/arr-stack/secrets/.smbcredentials` | Root-only (`0600`) SMB credentials when SMB auth is used |
+| `/mnt/user/appdata/arr-stack/secrets/.gluetun.env` | Root-only (`0600`) Gluetun VPN private keys / credentials when VPN mode is enabled |
 | `/etc/systemd/system/docker.service.d/arr-mounts.conf` | Ensures Docker waits for NAS mount before starting containers |
 
 ## Development & Tests

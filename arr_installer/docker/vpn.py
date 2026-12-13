@@ -203,7 +203,7 @@ def build_gluetun_secret_env(
     vpn: VpnConfig,
     secrets: RuntimeSecrets,
 ) -> dict[str, str]:
-    """Build secret-only environment variables for root-only `/etc/arr-stack/.gluetun.env`."""
+    """Build secret-only environment variables for root-only `/mnt/user/appdata/arr-stack/secrets/.gluetun.env`."""
     env: dict[str, str] = {}
     if vpn.vpn_type == "wireguard":
         if secrets.vpn_wireguard_private_key:

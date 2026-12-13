@@ -2,7 +2,8 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-STACK_DIR="/opt/arr-stack"
+# Must live on a user share: Unraid's root filesystem is RAM and is wiped on reboot.
+STACK_DIR="/mnt/user/appdata/arr-stack"
 VENV_DIR="${STACK_DIR}/.venv"
 
 if [[ "${EUID}" -ne 0 ]]; then

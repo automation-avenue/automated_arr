@@ -6,6 +6,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
+from arr_installer.constants import DEFAULT_LOCAL_INCOMPLETE_DIR, DEFAULT_LOCAL_MEDIA_DIR
+
 StorageMode = Literal["local", "nas"]
 NasProtocol = Literal["nfs", "smb"]
 IncompleteMode = Literal["media_root", "local_ssd"]
@@ -53,10 +55,10 @@ class StorageConfig:
     """Storage configuration for both local and NAS setups."""
 
     mode: StorageMode = "local"
-    local_path: str = "/srv/media"
+    local_path: str = str(DEFAULT_LOCAL_MEDIA_DIR)
     nas: NasConfig | None = None
     sabnzbd_incomplete_mode: IncompleteMode = "media_root"
-    sabnzbd_local_incomplete_path: str = "/opt/arr-stack/incomplete"
+    sabnzbd_local_incomplete_path: str = str(DEFAULT_LOCAL_INCOMPLETE_DIR)
 
     @property
     def media_root(self) -> str:
@@ -193,13 +195,13 @@ class StackState:
         nas_cfg = NasConfig(**nas_raw) if isinstance(nas_raw, dict) else None
         storage_cfg = StorageConfig(
             mode=storage_raw.get("mode", "local"),
-            local_path=storage_raw.get("local_path", "/srv/media"),
+            local_path=storage_raw.get("local_path", str(DEFAULT_LOCAL_MEDIA_DIR)),
             nas=nas_cfg,
             sabnzbd_incomplete_mode=storage_raw.get(
                 "sabnzbd_incomplete_mode", "media_root"
             ),
             sabnzbd_local_incomplete_path=storage_raw.get(
-                "sabnzbd_local_incomplete_path", "/opt/arr-stack/incomplete"
+                "sabnzbd_local_incomplete_path", str(DEFAULT_LOCAL_INCOMPLETE_DIR)
             ),
         )
         vpn_raw = data.get("vpn")
